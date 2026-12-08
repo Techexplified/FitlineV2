@@ -727,7 +727,7 @@ export default function BuildChartPage() {
   };
 
   const handleContinue = () => {
-    shopify?.toast?.show("Chart saved");
+    navigate("/app/display");
   };
 
   return (
