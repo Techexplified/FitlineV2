@@ -280,7 +280,7 @@ export default function FitPage() {
   };
 
   const handlePublish = () => {
-    shopify?.toast?.show("Size guide published");
+    navigate("/app/published");
   };
 
   return (
