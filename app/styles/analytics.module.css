@@ -1,0 +1,257 @@
+.page {
+  min-height: 100vh;
+  background-color: #ffffff;
+  color: #141414;
+  font-family:
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    "San Francisco",
+    "Segoe UI",
+    Roboto,
+    "Helvetica Neue",
+    sans-serif;
+  padding: 36px 24px 64px;
+  box-sizing: border-box;
+}
+
+.container {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+/* Header */
+.headerRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: #141414;
+}
+
+.subtitle {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #6d7175;
+}
+
+.periodToggle {
+  display: inline-flex;
+  background-color: #f4f5f7;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 2px;
+}
+
+.periodButton {
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: #6d7175;
+  cursor: pointer;
+}
+
+.periodButtonActive {
+  background-color: #ffffff;
+  color: #141414;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+/* Top 3 KPI cards */
+.kpiGrid {
+  margin-top: 22px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 640px) {
+  .kpiGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.kpiCard {
+  border: 1px solid #e2e4e8;
+  border-radius: 12px;
+  background-color: #ffffff;
+  padding: 18px 20px;
+}
+
+.kpiLabel {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: #6d7175;
+}
+
+.kpiValue {
+  margin: 8px 0 0;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: #141414;
+}
+
+.kpiSubtext {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  color: #6d7175;
+}
+
+/* Funnel & Methods cards */
+.sectionCard {
+  margin-top: 16px;
+  border: 1px solid #e2e4e8;
+  border-radius: 12px;
+  background-color: #ffffff;
+  padding: 20px;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #141414;
+}
+
+.sectionSubtitle {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: #6d7175;
+}
+
+/* Funnel layout */
+.funnelStack {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.funnelRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px;
+  align-items: center;
+  gap: 14px;
+}
+
+.funnelStageWrap {
+  display: flex;
+  justify-content: center;
+}
+
+.funnelTrapezoid {
+  width: 100%;
+  height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  text-align: center;
+  padding: 0 12px;
+  box-sizing: border-box;
+  transition: clip-path 200ms ease;
+}
+
+.funnelCount {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.funnelLabel {
+  margin-top: 2px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.88);
+  line-height: 1.15;
+}
+
+.funnelRightMeta {
+  text-align: left;
+}
+
+.funnelPercent {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #141414;
+  line-height: 1.2;
+}
+
+.funnelOfShoppers {
+  margin: 1px 0 0;
+  font-size: 11px;
+  color: #6d7175;
+}
+
+/* How shoppers find their size */
+.methodsList {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.methodHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.methodName {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #141414;
+}
+
+.methodStat {
+  font-size: 12px;
+  color: #141414;
+  font-weight: 500;
+}
+
+.methodPercent {
+  color: #6d7175;
+  font-weight: 400;
+}
+
+.methodTrack {
+  width: 100%;
+  height: 7px;
+  border-radius: 9999px;
+  background-color: #f1f2f4;
+  overflow: hidden;
+}
+
+.methodFill {
+  height: 100%;
+  border-radius: 9999px;
+  background-color: #141414;
+  transition: width 200ms ease;
+}
+
+.footnote {
+  margin: 12px 0 0;
+  font-size: 11px;
+  color: #9ca3af;
+}

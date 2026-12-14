@@ -900,6 +900,14 @@
   justify-content: center;
   color: #9aa1ab;
   flex-shrink: 0;
+  overflow: hidden;
+}
+
+.previewThumbImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .previewProductName {

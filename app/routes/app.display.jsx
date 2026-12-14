@@ -1,7 +1,18 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router";
+import { redirect, useFetcher, useLoaderData, useNavigate } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
+import prisma from "../db.server";
 import { authenticate } from "../shopify.server";
+import { PLAN_CONFIG } from "../lib/fitline-constants";
+import {
+  getShopContext,
+  getStoreLocales,
+  getStoreProducts,
+} from "../lib/shopify-data.server";
+import {
+  getGuideByIdOrDraft,
+  getOrCreateShopSettings,
+} from "../lib/guide-repository.server";
 import styles from "../styles/display.module.css";
 
 const WIZARD_STEPS = [
@@ -39,24 +50,67 @@ const FONT_OPTIONS = [
   { label: "Georgia", value: "Georgia, serif" },
 ];
 
-const PREVIEW_ROWS = [
-  { size: "XS", chestCm: "86 to 91", waistCm: "71", lengthCm: "66", chestIn: "33.9 to 35.8", waistIn: "28", lengthIn: "26" },
-  { size: "S", chestCm: "91 to 96", waistCm: "76", lengthCm: "69", chestIn: "35.8 to 37.8", waistIn: "29.9", lengthIn: "27.2" },
-  { size: "M", chestCm: "96 to 101", waistCm: "81", lengthCm: "72", chestIn: "37.8 to 39.8", waistIn: "31.9", lengthIn: "28.3" },
-  { size: "L", chestCm: "101 to 106", waistCm: "86", lengthCm: "74", chestIn: "39.8 to 41.7", waistIn: "33.9", lengthIn: "29.1" },
-  { size: "XL", chestCm: "106 to 112", waistCm: "91", lengthCm: "76", chestIn: "41.7 to 44.1", waistIn: "35.8", lengthIn: "29.9" },
-];
-
-const STORE_LANGUAGES = [
-  { name: "English", note: "Your store's main language", status: "Main language" },
-  { name: "Hindi", note: "", status: "✓ Translated" },
-  { name: "French", note: "", status: "✓ Translated" },
-  { name: "German", note: "", status: "✓ Translated" },
-];
-
 export const loader = async ({ request }) => {
-  await authenticate.admin(request);
-  return null;
+  const { admin, session } = await authenticate.admin(request);
+  const url = new URL(request.url);
+  const guideIdParam = url.searchParams.get("guideId");
+
+  const [shopContext, storeLocales, catalog] = await Promise.all([
+    getShopContext(admin, session.shop),
+    getStoreLocales(admin),
+    getStoreProducts(admin, 50),
+  ]);
+
+  const settings = await getOrCreateShopSettings(session.shop, shopContext);
+  const guide = await getGuideByIdOrDraft(session.shop, guideIdParam, settings);
+  const planLimits = PLAN_CONFIG[settings.plan] || PLAN_CONFIG.free;
+
+  const matchedProduct =
+    (guide.selectionMode === "specific" &&
+      catalog.products.find((p) => guide.productIds.includes(p.id))) ||
+    catalog.products[0] ||
+    null;
+
+  return {
+    guide,
+    planLimits,
+    storeLocales,
+    storefrontHost: shopContext.storefrontUrl.replace(/^https?:\/\//, ""),
+    previewProduct: matchedProduct || {
+      title: "Sample Product",
+      handle: "sample-product",
+      priceFormatted: "$48.00",
+      imageUrl: null,
+      imageAlt: "Product",
+    },
+  };
+};
+
+export const action = async ({ request }) => {
+  const { session } = await authenticate.admin(request);
+  const formData = await request.formData();
+  const guideId = String(formData.get("guideId") || "");
+
+  if (guideId) {
+    await prisma.sizeGuide.updateMany({
+      where: { id: guideId, shop: session.shop },
+      data: {
+        placement: String(formData.get("placement") || "popup"),
+        buttonLabel: String(formData.get("buttonLabel") || "Size guide"),
+        primaryColor: String(formData.get("primaryColor") || "#2563EB"),
+        textColor: String(formData.get("textColor") || "#1E3A5F"),
+        fontFamily: String(formData.get("fontFamily") || "inherit"),
+        tableStyle: String(formData.get("tableStyle") || "plain"),
+        corners: String(formData.get("corners") || "soft"),
+        removeBranding: formData.get("removeBranding") === "true",
+        customCss: String(formData.get("customCss") || ""),
+        autoCountryUnits: formData.get("autoCountryUnits") === "true",
+        autoTranslate: formData.get("autoTranslate") === "true",
+      },
+    });
+  }
+
+  return redirect(`/app/fit?guideId=${guideId}`);
 };
 
 function isValidHexColor(value) {
@@ -73,6 +127,18 @@ function scopeCustomCss(rawCss, scopeSelector) {
       .map((part) => `${scopeSelector} ${part}`)
       .join(", ");
     return scopedSelectors ? `${scopedSelectors} {` : match;
+  });
+}
+
+function convertNumericString(raw, toUnit) {
+  const factor = toUnit === "in" ? 1 / 2.54 : 2.54;
+  return String(raw || "").replace(/\d+(\.\d+)?/g, (match) => {
+    const num = Number.parseFloat(match);
+    if (Number.isNaN(num)) return match;
+    const converted = num * factor;
+    return toUnit === "in"
+      ? converted.toFixed(1).replace(/\.0$/, "")
+      : String(Math.round(converted));
   });
 }
 
@@ -135,14 +201,7 @@ function renderPlacementIcon(id) {
             stroke="currentColor"
             strokeWidth="1.4"
           />
-          <rect
-            x="14.5"
-            y="7"
-            width="3"
-            height="6"
-            rx="1"
-            fill="currentColor"
-          />
+          <rect x="14.5" y="7" width="3" height="6" rx="1" fill="currentColor" />
         </svg>
       );
     default:
@@ -220,28 +279,45 @@ function SizeTagIcon() {
 }
 
 export default function DisplayPage() {
+  const loaderData = useLoaderData();
   const navigate = useNavigate();
+  const fetcher = useFetcher();
 
-  const [placement, setPlacement] = useState("popup");
-  const [buttonLabel, setButtonLabel] = useState("Size guide");
+  const guide = loaderData.guide;
+
+  const [placement, setPlacement] = useState(guide.placement || "popup");
+  const [buttonLabel, setButtonLabel] = useState(
+    guide.buttonLabel || "Size guide",
+  );
 
   const [isStyleOpen, setIsStyleOpen] = useState(true);
-  const [primaryColor, setPrimaryColor] = useState("#2563EB");
-  const [textColor, setTextColor] = useState("#1E3A5F");
-  const [fontFamily, setFontFamily] = useState("inherit");
-  const [tableStyle, setTableStyle] = useState("plain");
-  const [corners, setCorners] = useState("soft");
-  const [removeBranding, setRemoveBranding] = useState(false);
-  const [isCustomCssOpen, setIsCustomCssOpen] = useState(false);
-  const [customCss, setCustomCss] = useState("");
+  const [primaryColor, setPrimaryColor] = useState(
+    guide.primaryColor || "#2563EB",
+  );
+  const [textColor, setTextColor] = useState(guide.textColor || "#1E3A5F");
+  const [fontFamily, setFontFamily] = useState(guide.fontFamily || "inherit");
+  const [tableStyle, setTableStyle] = useState(guide.tableStyle || "plain");
+  const [corners, setCorners] = useState(guide.corners || "soft");
+  const [removeBranding, setRemoveBranding] = useState(
+    Boolean(guide.removeBranding),
+  );
+  const [isCustomCssOpen, setIsCustomCssOpen] = useState(
+    Boolean(guide.customCss),
+  );
+  const [customCss, setCustomCss] = useState(guide.customCss || "");
 
   const [isLangOpen, setIsLangOpen] = useState(true);
-  const [autoCountryUnits, setAutoCountryUnits] = useState(true);
-  const [autoTranslate, setAutoTranslate] = useState(true);
+  const [autoCountryUnits, setAutoCountryUnits] = useState(
+    Boolean(guide.autoCountryUnits),
+  );
+  const [autoTranslate, setAutoTranslate] = useState(
+    Boolean(guide.autoTranslate),
+  );
 
   const [previewDevice, setPreviewDevice] = useState("desktop");
   const [previewTab, setPreviewTab] = useState("chart");
-  const [previewUnit, setPreviewUnit] = useState("cm");
+  const baseUnit = guide.unit === "inches" ? "in" : "cm";
+  const [previewUnit, setPreviewUnit] = useState(baseUnit);
 
   const resolvedPrimaryColor = isValidHexColor(primaryColor)
     ? primaryColor
@@ -260,8 +336,26 @@ export default function DisplayPage() {
     [customCss],
   );
 
+  const isSaving = fetcher.state !== "idle";
+
   const handleContinue = () => {
-    navigate("/app/fit");
+    fetcher.submit(
+      {
+        guideId: guide.id,
+        placement,
+        buttonLabel,
+        primaryColor,
+        textColor,
+        fontFamily,
+        tableStyle,
+        corners,
+        removeBranding: String(removeBranding),
+        customCss,
+        autoCountryUnits: String(autoCountryUnits),
+        autoTranslate: String(autoTranslate),
+      },
+      { method: "POST" },
+    );
   };
 
   return (
@@ -650,20 +744,22 @@ export default function DisplayPage() {
 
                 {autoTranslate && (
                   <div className={styles.languageListBox}>
-                    {STORE_LANGUAGES.map((lang) => (
-                      <div key={lang.name} className={styles.languageRow}>
+                    {loaderData.storeLocales.map((loc) => (
+                      <div key={loc.locale} className={styles.languageRow}>
                         <div className={styles.languageLeft}>
-                          <span className={styles.languageName}>
-                            {lang.name}
-                          </span>
-                          {lang.note && (
+                          <span className={styles.languageName}>{loc.name}</span>
+                          {loc.primary && (
                             <span className={styles.languageNote}>
-                              {lang.note}
+                              Your store&apos;s main language
                             </span>
                           )}
                         </div>
                         <span className={styles.languageStatusPill}>
-                          {lang.status}
+                          {loc.primary
+                            ? "Main language"
+                            : loc.published
+                              ? "✓ Translated"
+                              : "Draft locale"}
                         </span>
                       </div>
                     ))}
@@ -679,7 +775,7 @@ export default function DisplayPage() {
             <button
               type="button"
               className={styles.backButton}
-              onClick={() => navigate("/app/build-chart")}
+              onClick={() => navigate(`/app/build-chart?guideId=${guide.id}`)}
             >
               Back
             </button>
@@ -688,9 +784,10 @@ export default function DisplayPage() {
               <button
                 type="button"
                 className={styles.continueButton}
+                disabled={isSaving}
                 onClick={handleContinue}
               >
-                Continue
+                {isSaving ? "Saving..." : "Continue"}
               </button>
             </div>
           </div>
@@ -734,17 +831,30 @@ export default function DisplayPage() {
                 <span className={styles.browserDot} />
               </div>
               <div className={styles.urlBar}>
-                yourstore.com/products/heavy-boxy-tee
+                {loaderData.storefrontHost}/products/
+                {loaderData.previewProduct.handle}
               </div>
             </div>
 
             <div className={styles.productHeaderRow}>
               <div className={styles.previewThumb}>
-                <ShirtThumbIcon />
+                {loaderData.previewProduct.imageUrl ? (
+                  <img
+                    src={loaderData.previewProduct.imageUrl}
+                    alt={loaderData.previewProduct.imageAlt}
+                    className={styles.previewThumbImage}
+                  />
+                ) : (
+                  <ShirtThumbIcon />
+                )}
               </div>
               <div>
-                <p className={styles.previewProductName}>Heavyweight Boxy Tee</p>
-                <p className={styles.previewProductPrice}>$48.00</p>
+                <p className={styles.previewProductName}>
+                  {loaderData.previewProduct.title}
+                </p>
+                <p className={styles.previewProductPrice}>
+                  {loaderData.previewProduct.priceFormatted}
+                </p>
                 <div className={styles.swatches} aria-hidden="true">
                   <span
                     className={styles.swatch}
@@ -875,28 +985,34 @@ export default function DisplayPage() {
                       <thead>
                         <tr>
                           <th style={{ color: resolvedTextColor }}>Size</th>
-                          <th style={{ color: resolvedTextColor }}>Chest</th>
-                          <th style={{ color: resolvedTextColor }}>Waist</th>
-                          <th style={{ color: resolvedTextColor }}>Length</th>
+                          {guide.measurements.map((col) => (
+                            <th key={col} style={{ color: resolvedTextColor }}>
+                              {col}
+                            </th>
+                          ))}
                         </tr>
                       </thead>
                       <tbody>
-                        {PREVIEW_ROWS.map((row) => (
-                          <tr key={row.size}>
+                        {guide.rows.map((row) => (
+                          <tr key={row.id}>
                             <td style={{ color: resolvedTextColor }}>
                               {row.size}
                             </td>
-                            <td style={{ color: resolvedTextColor }}>
-                              {previewUnit === "cm" ? row.chestCm : row.chestIn}
-                            </td>
-                            <td style={{ color: resolvedTextColor }}>
-                              {previewUnit === "cm" ? row.waistCm : row.waistIn}
-                            </td>
-                            <td style={{ color: resolvedTextColor }}>
-                              {previewUnit === "cm"
-                                ? row.lengthCm
-                                : row.lengthIn}
-                            </td>
+                            {guide.measurements.map((col) => {
+                              const rawVal = row.values[col] ?? "-";
+                              const val =
+                                previewUnit === baseUnit
+                                  ? rawVal
+                                  : convertNumericString(rawVal, previewUnit);
+                              return (
+                                <td
+                                  key={col}
+                                  style={{ color: resolvedTextColor }}
+                                >
+                                  {val}
+                                </td>
+                              );
+                            })}
                           </tr>
                         ))}
                       </tbody>
@@ -907,7 +1023,7 @@ export default function DisplayPage() {
 
               {previewTab === "measure" && (
                 <div className={styles.previewHowToBox}>
-                  How to measure guide preview
+                  {guide.imageCaption || "How to measure guide preview"}
                 </div>
               )}
 

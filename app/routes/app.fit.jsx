@@ -1,8 +1,20 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router";
+import { redirect, useFetcher, useLoaderData, useNavigate } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
+import prisma from "../db.server";
 import { authenticate } from "../shopify.server";
+import { PLAN_CONFIG, safeJsonParse } from "../lib/fitline-constants";
+import {
+  getShopContext,
+  getStoreProducts,
+  syncPublishedGuidesMetafield,
+} from "../lib/shopify-data.server";
+import {
+  getGuideByIdOrDraft,
+  getOrCreateShopSettings,
+  listPublishedGuides,
+} from "../lib/guide-repository.server";
 import styles from "../styles/fit.module.css";
 
 const WIZARD_STEPS = [
@@ -12,24 +24,87 @@ const WIZARD_STEPS = [
   { number: 4, label: "Fit" },
 ];
 
-const INITIAL_BRANDS = [
-  { id: "zara", name: "Zara", selected: true },
-  { id: "hm", name: "H&M", selected: true },
-  { id: "uniqlo", name: "Uniqlo", selected: true },
-  { id: "nike", name: "Nike", selected: true },
-  { id: "adidas", name: "Adidas", selected: true },
-  { id: "levis", name: "Levi's", selected: true },
-  { id: "mango", name: "Mango", selected: false },
-  { id: "gap", name: "Gap", selected: false },
-  { id: "asos", name: "ASOS", selected: false },
-  { id: "shein", name: "Shein", selected: false },
-];
-
 const AGE_RANGES = ["18 to 24", "25 to 34", "35 to 44", "45 to 54", "55+"];
 
 export const loader = async ({ request }) => {
-  await authenticate.admin(request);
-  return null;
+  const { admin, session } = await authenticate.admin(request);
+  const url = new URL(request.url);
+  const guideIdParam = url.searchParams.get("guideId");
+
+  const [shopContext, catalog] = await Promise.all([
+    getShopContext(admin, session.shop),
+    getStoreProducts(admin, 50),
+  ]);
+  const settings = await getOrCreateShopSettings(session.shop, shopContext);
+  const guide = await getGuideByIdOrDraft(session.shop, guideIdParam, settings);
+  const planLimits = PLAN_CONFIG[settings.plan] || PLAN_CONFIG.free;
+
+  const matchedProduct =
+    (guide.selectionMode === "specific" &&
+      catalog.products.find((p) => guide.productIds.includes(p.id))) ||
+    catalog.products[0] ||
+    null;
+
+  return {
+    guide,
+    planLimits,
+    aiRecosUsed: settings.aiRecosUsed,
+    storefrontHost: shopContext.storefrontUrl.replace(/^https?:\/\//, ""),
+    previewProduct: matchedProduct || {
+      title: "Sample Product",
+      handle: "sample-product",
+      priceFormatted: "$48.00",
+      imageUrl: null,
+      imageAlt: "Product",
+    },
+  };
+};
+
+export const action = async ({ request }) => {
+  const { admin, session } = await authenticate.admin(request);
+  const formData = await request.formData();
+  const guideId = String(formData.get("guideId") || "");
+
+  if (guideId) {
+    const askMeasurements = safeJsonParse(
+      String(formData.get("askMeasurements") || "[]"),
+      ["Chest", "Waist"],
+    );
+    const quickFitQuestions = safeJsonParse(
+      String(formData.get("quickFitQuestions") || "[]"),
+      ["Age", "Body shape", "Fit preference"],
+    );
+    const brands = safeJsonParse(
+      String(formData.get("brands") || "[]"),
+      [],
+    );
+
+    await prisma.sizeGuide.updateMany({
+      where: { id: guideId, shop: session.shop },
+      data: {
+        status: "published",
+        fitEnabled: formData.get("fitEnabled") === "true",
+        measurementsEnabled: formData.get("measurementsEnabled") === "true",
+        askMeasurementsJson: JSON.stringify(askMeasurements),
+        quickFitEnabled: formData.get("quickFitEnabled") === "true",
+        quickFitQuestionsJson: JSON.stringify(quickFitQuestions),
+        brandCompareEnabled: formData.get("brandCompareEnabled") === "true",
+        brandsJson: JSON.stringify(brands),
+        rememberEnabled: formData.get("rememberEnabled") === "true",
+        rememberDays: Number.parseInt(
+          String(formData.get("rememberDays") || "90"),
+          10,
+        ),
+        saveToAccount: formData.get("saveToAccount") === "true",
+        saveTickedDefault: formData.get("saveTickedDefault") === "true",
+      },
+    });
+
+    const published = await listPublishedGuides(session.shop);
+    await syncPublishedGuidesMetafield(admin, published);
+  }
+
+  return redirect(`/app/published?guideId=${guideId}`);
 };
 
 function CheckIcon() {
@@ -87,101 +162,139 @@ function SizeTagIcon() {
   );
 }
 
-function computeMeasurementRecommendation(chestRaw) {
-  const chest = Number.parseFloat(chestRaw);
-  if (Number.isNaN(chest) || chest <= 91) {
-    return {
-      size: "XS",
-      confidence: "High confidence",
-      note: "Fits XS (86 to 91 cm chest).",
-    };
-  }
-  if (chest <= 96) {
-    return {
-      size: "S",
-      confidence: "High confidence",
-      note: "Fits S (91 to 96 cm chest). Choose M for a relaxed fit.",
-    };
-  }
-  if (chest <= 101) {
+function parseCellMidpoint(raw) {
+  const nums = String(raw || "")
+    .match(/\d+(\.\d+)?/g)
+    ?.map((n) => Number.parseFloat(n))
+    .filter((n) => !Number.isNaN(n));
+  if (!nums || nums.length === 0) return null;
+  if (nums.length === 1) return nums[0];
+  return (nums[0] + nums[1]) / 2;
+}
+
+function computeFromGuideRows(guide, inputsByCol) {
+  const rows = guide.rows || [];
+  if (rows.length === 0) {
     return {
       size: "M",
       confidence: "High confidence",
-      note: "Between M and L. Choose L for a relaxed fit.",
+      note: "Default fit recommendation.",
     };
   }
-  if (chest <= 106) {
-    return {
-      size: "L",
-      confidence: "High confidence",
-      note: "Fits L (101 to 106 cm chest). Choose XL for a relaxed fit.",
-    };
+
+  let bestRow = rows[0];
+  let bestDistance = Infinity;
+
+  for (const row of rows) {
+    let dist = 0;
+    let compared = 0;
+    for (const [col, val] of Object.entries(inputsByCol)) {
+      const numericInput = Number.parseFloat(val);
+      const cellMid = parseCellMidpoint(row.values?.[col]);
+      if (!Number.isNaN(numericInput) && cellMid != null) {
+        dist += Math.abs(numericInput - cellMid);
+        compared += 1;
+      }
+    }
+    if (compared > 0 && dist < bestDistance) {
+      bestDistance = dist;
+      bestRow = row;
+    }
   }
+
   return {
-    size: "XL",
-    confidence: "High confidence",
-    note: "Fits XL (106 to 112 cm chest).",
+    size: bestRow.size,
+    confidence: bestDistance <= 3 ? "High confidence" : "Medium confidence",
+    note: `Matched to ${bestRow.size} from your ${guide.title} chart.`,
   };
 }
 
-function computeQuickFitRecommendation(heightRaw, weightRaw, bodyShape, fitPref) {
+function computeQuickFitRecommendation(guide, heightRaw, weightRaw, bodyShape, fitPref) {
+  const rows = guide.rows || [];
   const height = Number.parseFloat(heightRaw) || 165;
   const weight = Number.parseFloat(weightRaw) || 62;
-  let score = (weight - 50) / 10 + (height - 160) / 18;
-  if (bodyShape === "Broad") score += 0.6;
-  if (bodyShape === "Slim") score -= 0.5;
-  if (fitPref === "Loose") score += 0.5;
-  if (fitPref === "Snug") score -= 0.5;
+  let ratio = (weight - 48) / 38 + (height - 155) / 50;
+  if (bodyShape === "Broad") ratio += 0.14;
+  if (bodyShape === "Slim") ratio -= 0.12;
+  if (fitPref === "Loose") ratio += 0.12;
+  if (fitPref === "Snug") ratio -= 0.12;
 
-  let size = "M";
-  if (score < 0.7) size = "XS";
-  else if (score < 1.3) size = "S";
-  else if (score < 2.2) size = "M";
-  else if (score < 3.0) size = "L";
-  else size = "XL";
+  const clamped = Math.max(0, Math.min(0.99, ratio));
+  const idx =
+    rows.length > 0 ? Math.min(rows.length - 1, Math.floor(clamped * rows.length)) : 0;
+  const size = rows[idx]?.size || "M";
 
   return {
     size,
     confidence: "Medium confidence",
-    note: "Based on your height, weight and body shape. Between M and L.",
+    note: `Based on your height, weight and body shape.`,
   };
 }
 
 export default function FitPage() {
+  const loaderData = useLoaderData();
   const navigate = useNavigate();
+  const fetcher = useFetcher();
   const shopify = useAppBridge();
 
-  const [isFitEnabled, setIsFitEnabled] = useState(true);
+  const guide = loaderData.guide;
+  const planLimits = loaderData.planLimits;
+  const chartMeasurements = guide.measurements || ["Chest", "Waist", "Length"];
+  const unitSuffix = guide.unit === "inches" ? "in" : "cm";
+
+  const [isFitEnabled, setIsFitEnabled] = useState(
+    guide.fitEnabled !== undefined ? guide.fitEnabled : true,
+  );
 
   // Measurements method
-  const [measurementsEnabled, setMeasurementsEnabled] = useState(true);
-  const [askChest, setAskChest] = useState(true);
-  const [askWaist, setAskWaist] = useState(true);
-  const [askLength, setAskLength] = useState(false);
+  const [measurementsEnabled, setMeasurementsEnabled] = useState(
+    guide.measurementsEnabled !== undefined ? guide.measurementsEnabled : true,
+  );
+  const [askMeasurements, setAskMeasurements] = useState(
+    guide.askMeasurements?.length > 0
+      ? guide.askMeasurements
+      : chartMeasurements.slice(0, 2),
+  );
 
   // Quick fit method
-  const [quickFitEnabled, setQuickFitEnabled] = useState(true);
-  const [showAge, setShowAge] = useState(true);
-  const [showBodyShape, setShowBodyShape] = useState(true);
-  const [showFitPref, setShowFitPref] = useState(true);
+  const [quickFitEnabled, setQuickFitEnabled] = useState(
+    guide.quickFitEnabled !== undefined ? guide.quickFitEnabled : true,
+  );
+  const [quickFitQuestions, setQuickFitQuestions] = useState(
+    guide.quickFitQuestions || ["Age", "Body shape", "Fit preference"],
+  );
 
   // Compare with a brand
-  const [brandCompareEnabled, setBrandCompareEnabled] = useState(true);
+  const [brandCompareEnabled, setBrandCompareEnabled] = useState(
+    guide.brandCompareEnabled !== undefined ? guide.brandCompareEnabled : true,
+  );
   const [brandSearch, setBrandSearch] = useState("");
-  const [brands, setBrands] = useState(INITIAL_BRANDS);
+  const [brands, setBrands] = useState(guide.brands || []);
   const [draggedBrandId, setDraggedBrandId] = useState(null);
 
   // Remember shopper's size
-  const [rememberEnabled, setRememberEnabled] = useState(true);
-  const [rememberDuration, setRememberDuration] = useState("90 days");
-  const [saveToAccounts, setSaveToAccounts] = useState(true);
-  const [saveTickedByDefault, setSaveTickedByDefault] = useState(false);
+  const [rememberEnabled, setRememberEnabled] = useState(
+    guide.rememberEnabled !== undefined ? guide.rememberEnabled : true,
+  );
+  const [rememberDays, setRememberDays] = useState(guide.rememberDays || 90);
+  const [saveToAccounts, setSaveToAccounts] = useState(
+    guide.saveToAccount !== undefined ? guide.saveToAccount : true,
+  );
+  const [saveTickedByDefault, setSaveTickedByDefault] = useState(
+    Boolean(guide.saveTickedDefault),
+  );
 
   // "Try it as a shopper would" interactive state
   const [tryTab, setTryTab] = useState("measurements");
-  const [chestInput, setChestInput] = useState("98");
-  const [waistInput, setWaistInput] = useState("84");
-  const [lengthInput, setLengthInput] = useState("");
+  const [simInputs, setSimInputs] = useState(() => {
+    const initial = {};
+    const midRow = guide.rows?.[Math.floor((guide.rows.length || 1) / 2)];
+    chartMeasurements.forEach((col) => {
+      const mid = parseCellMidpoint(midRow?.values?.[col]);
+      initial[col] = mid != null ? String(Math.round(mid)) : "98";
+    });
+    return initial;
+  });
 
   const [heightInput, setHeightInput] = useState("165");
   const [weightInput, setWeightInput] = useState("62");
@@ -189,15 +302,17 @@ export default function FitPage() {
   const [bodyShapeInput, setBodyShapeInput] = useState("Regular");
   const [fitPreferenceInput, setFitPreferenceInput] = useState("Regular");
 
-  const [selectedBrandName, setSelectedBrandName] = useState("Zara");
-  const [selectedBrandSize, setSelectedBrandSize] = useState("M");
+  const [selectedBrandName, setSelectedBrandName] = useState(
+    brands[0]?.name || "Zara",
+  );
+  const [selectedBrandSize, setSelectedBrandSize] = useState(
+    guide.rows?.[Math.floor((guide.rows.length || 1) / 2)]?.size || "M",
+  );
 
   const [saveMySizeChecked, setSaveMySizeChecked] = useState(true);
-  const [recommendation, setRecommendation] = useState({
-    size: "M",
-    confidence: "High confidence",
-    note: "Between M and L. Choose L for a relaxed fit.",
-  });
+  const [recommendation, setRecommendation] = useState(() =>
+    computeFromGuideRows(guide, simInputs),
+  );
 
   // Live preview controls
   const [previewDevice, setPreviewDevice] = useState("desktop");
@@ -213,6 +328,18 @@ export default function FitPage() {
     if (!query) return brands;
     return brands.filter((brand) => brand.name.toLowerCase().includes(query));
   }, [brands, brandSearch]);
+
+  const handleToggleMeasurementCol = (col) => {
+    setAskMeasurements((prev) =>
+      prev.includes(col) ? prev.filter((item) => item !== col) : [...prev, col],
+    );
+  };
+
+  const handleToggleQuestion = (q) => {
+    setQuickFitQuestions((prev) =>
+      prev.includes(q) ? prev.filter((item) => item !== q) : [...prev, q],
+    );
+  };
 
   const handleToggleBrand = (id) => {
     setBrands((prev) =>
@@ -236,13 +363,17 @@ export default function FitPage() {
     setDraggedBrandId(null);
   };
 
-  const handleSwitchTryTab = (nextTab) => {
-    setTryTab(nextTab);
-    if (nextTab === "measurements") {
-      setRecommendation(computeMeasurementRecommendation(chestInput));
-    } else if (nextTab === "quickFit") {
+  const runSimulation = (tabKey) => {
+    if (tabKey === "measurements") {
+      const activeInputs = {};
+      askMeasurements.forEach((col) => {
+        activeInputs[col] = simInputs[col];
+      });
+      setRecommendation(computeFromGuideRows(guide, activeInputs));
+    } else if (tabKey === "quickFit") {
       setRecommendation(
         computeQuickFitRecommendation(
+          guide,
           heightInput,
           weightInput,
           bodyShapeInput,
@@ -253,35 +384,37 @@ export default function FitPage() {
       setRecommendation({
         size: selectedBrandSize,
         confidence: "High confidence",
-        note: `Matched from ${selectedBrandName} size ${selectedBrandSize} on Tops.`,
+        note: `Matched from ${selectedBrandName} size ${selectedBrandSize} on ${guide.title}.`,
       });
     }
   };
 
-  const handleRecommendClick = () => {
-    if (tryTab === "measurements") {
-      setRecommendation(computeMeasurementRecommendation(chestInput));
-    } else if (tryTab === "quickFit") {
-      setRecommendation(
-        computeQuickFitRecommendation(
-          heightInput,
-          weightInput,
-          bodyShapeInput,
-          fitPreferenceInput,
-        ),
-      );
-    } else {
-      setRecommendation({
-        size: selectedBrandSize,
-        confidence: "High confidence",
-        note: `Matched from ${selectedBrandName} size ${selectedBrandSize} on Tops.`,
-      });
-    }
+  const handleSwitchTryTab = (nextTab) => {
+    setTryTab(nextTab);
+    runSimulation(nextTab);
   };
 
   const handlePublish = () => {
-    navigate("/app/published");
+    fetcher.submit(
+      {
+        guideId: guide.id,
+        fitEnabled: String(isFitEnabled),
+        measurementsEnabled: String(measurementsEnabled),
+        askMeasurements: JSON.stringify(askMeasurements),
+        quickFitEnabled: String(quickFitEnabled),
+        quickFitQuestions: JSON.stringify(quickFitQuestions),
+        brandCompareEnabled: String(brandCompareEnabled),
+        brands: JSON.stringify(brands),
+        rememberEnabled: String(rememberEnabled),
+        rememberDays: String(rememberDays),
+        saveToAccount: String(saveToAccounts),
+        saveTickedDefault: String(saveTickedByDefault),
+      },
+      { method: "POST" },
+    );
   };
+
+  const isPublishing = fetcher.state !== "idle";
 
   return (
     <div className={styles.page}>
@@ -403,34 +536,20 @@ export default function FitPage() {
                     </span>
                   </div>
                   <div className={styles.checkboxRow}>
-                    <label className={styles.checkboxLabel}>
-                      <input
-                        type="checkbox"
-                        className={styles.checkboxInput}
-                        checked={askChest}
-                        onChange={(event) => setAskChest(event.target.checked)}
-                      />
-                      <span>Chest</span>
-                    </label>
-                    <label className={styles.checkboxLabel}>
-                      <input
-                        type="checkbox"
-                        className={styles.checkboxInput}
-                        checked={askWaist}
-                        onChange={(event) => setAskWaist(event.target.checked)}
-                      />
-                      <span>Waist</span>
-                      <span className={styles.optionalTag}>optional</span>
-                    </label>
-                    <label className={styles.checkboxLabel}>
-                      <input
-                        type="checkbox"
-                        className={styles.checkboxInput}
-                        checked={askLength}
-                        onChange={(event) => setAskLength(event.target.checked)}
-                      />
-                      <span>Length</span>
-                    </label>
+                    {chartMeasurements.map((col, idx) => (
+                      <label key={col} className={styles.checkboxLabel}>
+                        <input
+                          type="checkbox"
+                          className={styles.checkboxInput}
+                          checked={askMeasurements.includes(col)}
+                          onChange={() => handleToggleMeasurementCol(col)}
+                        />
+                        <span>{col}</span>
+                        {idx === 1 && (
+                          <span className={styles.optionalTag}>optional</span>
+                        )}
+                      </label>
+                    ))}
                   </div>
                 </div>
               )}
@@ -474,37 +593,17 @@ export default function FitPage() {
                     </span>
                   </div>
                   <div className={styles.checkboxRow}>
-                    <label className={styles.checkboxLabel}>
-                      <input
-                        type="checkbox"
-                        className={styles.checkboxInput}
-                        checked={showAge}
-                        onChange={(event) => setShowAge(event.target.checked)}
-                      />
-                      <span>Age</span>
-                    </label>
-                    <label className={styles.checkboxLabel}>
-                      <input
-                        type="checkbox"
-                        className={styles.checkboxInput}
-                        checked={showBodyShape}
-                        onChange={(event) =>
-                          setShowBodyShape(event.target.checked)
-                        }
-                      />
-                      <span>Body shape</span>
-                    </label>
-                    <label className={styles.checkboxLabel}>
-                      <input
-                        type="checkbox"
-                        className={styles.checkboxInput}
-                        checked={showFitPref}
-                        onChange={(event) =>
-                          setShowFitPref(event.target.checked)
-                        }
-                      />
-                      <span>Fit preference</span>
-                    </label>
+                    {["Age", "Body shape", "Fit preference"].map((q) => (
+                      <label key={q} className={styles.checkboxLabel}>
+                        <input
+                          type="checkbox"
+                          className={styles.checkboxInput}
+                          checked={quickFitQuestions.includes(q)}
+                          onChange={() => handleToggleQuestion(q)}
+                        />
+                        <span>{q}</span>
+                      </label>
+                    ))}
                   </div>
                 </div>
               )}
@@ -592,7 +691,7 @@ export default function FitPage() {
                   <div className={styles.productTypeRow}>
                     <span>Product type</span>
                     <span className={styles.productTypeValue}>
-                      Tops (from your Apparel chart)
+                      {guide.title} (from your {guide.title} chart)
                     </span>
                   </div>
                 </div>
@@ -643,18 +742,18 @@ export default function FitPage() {
                       role="group"
                       aria-label="Remember for duration"
                     >
-                      {["30 days", "90 days", "1 year"].map((dur) => (
+                      {[30, 90, 365].map((days) => (
                         <button
-                          key={dur}
+                          key={days}
                           type="button"
                           className={`${styles.segmentedButton} ${
-                            rememberDuration === dur
+                            rememberDays === days
                               ? styles.segmentedButtonActive
                               : ""
                           }`}
-                          onClick={() => setRememberDuration(dur)}
+                          onClick={() => setRememberDays(days)}
                         >
-                          {dur}
+                          {days === 365 ? "1 year" : `${days} days`}
                         </button>
                       ))}
                     </div>
@@ -720,11 +819,14 @@ export default function FitPage() {
           </div>
 
           <div className={styles.usageRow}>
-            <span>AI recommendations this month: 41 of 8,000</span>
+            <span>
+              AI recommendations this month: {loaderData.aiRecosUsed} of{" "}
+              {planLimits.maxAiRecos.toLocaleString()}
+            </span>
             <button
               type="button"
               className={styles.seePlansLink}
-              onClick={() => shopify?.toast?.show("Plans preview")}
+              onClick={() => navigate("/app/plans")}
             >
               See plans
             </button>
@@ -734,7 +836,11 @@ export default function FitPage() {
           <div className={styles.tryItSection}>
             <h2 className={styles.tryItTitle}>Try it as a shopper would</h2>
 
-            <div className={styles.tryTabs} role="tablist" aria-label="Recommendation simulator">
+            <div
+              className={styles.tryTabs}
+              role="tablist"
+              aria-label="Recommendation simulator"
+            >
               <button
                 type="button"
                 role="tab"
@@ -772,71 +878,47 @@ export default function FitPage() {
 
             {tryTab === "measurements" && (
               <div className={styles.tryInputsGrid}>
-                <div>
-                  <label htmlFor="sim-chest" className={styles.inputLabel}>
-                    Chest
-                  </label>
-                  <div
-                    className={`${styles.unitFieldWrap} ${
-                      !askChest ? styles.unitFieldWrapDisabled : ""
-                    }`}
-                  >
-                    <input
-                      id="sim-chest"
-                      type="text"
-                      className={styles.unitInput}
-                      disabled={!askChest}
-                      placeholder={askChest ? "" : "Not asked"}
-                      value={askChest ? chestInput : "Not asked"}
-                      onChange={(event) => setChestInput(event.target.value)}
-                    />
-                    {askChest && <span className={styles.unitSuffix}>cm</span>}
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor="sim-waist" className={styles.inputLabel}>
-                    <span>Waist</span>
-                    <span className={styles.optionalTag}>optional</span>
-                  </label>
-                  <div
-                    className={`${styles.unitFieldWrap} ${
-                      !askWaist ? styles.unitFieldWrapDisabled : ""
-                    }`}
-                  >
-                    <input
-                      id="sim-waist"
-                      type="text"
-                      className={styles.unitInput}
-                      disabled={!askWaist}
-                      value={askWaist ? waistInput : "Not asked"}
-                      onChange={(event) => setWaistInput(event.target.value)}
-                    />
-                    {askWaist && <span className={styles.unitSuffix}>cm</span>}
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor="sim-length" className={styles.inputLabel}>
-                    Length
-                  </label>
-                  <div
-                    className={`${styles.unitFieldWrap} ${
-                      !askLength ? styles.unitFieldWrapDisabled : ""
-                    }`}
-                  >
-                    <input
-                      id="sim-length"
-                      type="text"
-                      className={styles.unitInput}
-                      disabled={!askLength}
-                      placeholder="Not asked"
-                      value={askLength ? lengthInput : "Not asked"}
-                      onChange={(event) => setLengthInput(event.target.value)}
-                    />
-                    {askLength && <span className={styles.unitSuffix}>cm</span>}
-                  </div>
-                </div>
+                {chartMeasurements.map((col, idx) => {
+                  const isAsked = askMeasurements.includes(col);
+                  return (
+                    <div key={col}>
+                      <label
+                        htmlFor={`sim-${col}`}
+                        className={styles.inputLabel}
+                      >
+                        <span>{col}</span>
+                        {idx === 1 && (
+                          <span className={styles.optionalTag}>optional</span>
+                        )}
+                      </label>
+                      <div
+                        className={`${styles.unitFieldWrap} ${
+                          !isAsked ? styles.unitFieldWrapDisabled : ""
+                        }`}
+                      >
+                        <input
+                          id={`sim-${col}`}
+                          type="text"
+                          className={styles.unitInput}
+                          disabled={!isAsked}
+                          placeholder="Not asked"
+                          value={isAsked ? simInputs[col] ?? "" : "Not asked"}
+                          onChange={(event) =>
+                            setSimInputs((prev) => ({
+                              ...prev,
+                              [col]: event.target.value,
+                            }))
+                          }
+                        />
+                        {isAsked && (
+                          <span className={styles.unitSuffix}>
+                            {unitSuffix}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -882,7 +964,7 @@ export default function FitPage() {
                     <select
                       id="sim-age"
                       className={styles.selectInput}
-                      disabled={!showAge}
+                      disabled={!quickFitQuestions.includes("Age")}
                       value={ageInput}
                       onChange={(event) => setAgeInput(event.target.value)}
                     >
@@ -896,7 +978,7 @@ export default function FitPage() {
                 </div>
 
                 <div className={styles.quickFitPillsRow}>
-                  {showBodyShape && (
+                  {quickFitQuestions.includes("Body shape") && (
                     <div>
                       <span className={styles.inputLabel}>Body shape</span>
                       <div className={styles.bodyShapePills}>
@@ -918,7 +1000,7 @@ export default function FitPage() {
                     </div>
                   )}
 
-                  {showFitPref && (
+                  {quickFitQuestions.includes("Fit preference") && (
                     <div>
                       <span className={styles.inputLabel}>
                         How do you like it to fit?
@@ -981,9 +1063,9 @@ export default function FitPage() {
                       setSelectedBrandSize(event.target.value)
                     }
                   >
-                    {["XS", "S", "M", "L", "XL"].map((size) => (
-                      <option key={size} value={size}>
-                        {size}
+                    {(guide.rows || []).map((r) => (
+                      <option key={r.id} value={r.size}>
+                        {r.size}
                       </option>
                     ))}
                   </select>
@@ -994,7 +1076,7 @@ export default function FitPage() {
             <button
               type="button"
               className={styles.recommendFullButton}
-              onClick={handleRecommendClick}
+              onClick={() => runSimulation(tryTab)}
             >
               Recommend my size
             </button>
@@ -1046,7 +1128,7 @@ export default function FitPage() {
             <button
               type="button"
               className={styles.backButton}
-              onClick={() => navigate("/app/display")}
+              onClick={() => navigate(`/app/display?guideId=${guide.id}`)}
             >
               Back
             </button>
@@ -1055,9 +1137,10 @@ export default function FitPage() {
               <button
                 type="button"
                 className={styles.publishButton}
+                disabled={isPublishing}
                 onClick={handlePublish}
               >
-                Publish size guide
+                {isPublishing ? "Publishing..." : "Publish size guide"}
               </button>
             </div>
           </div>
@@ -1127,7 +1210,8 @@ export default function FitPage() {
                 <span className={styles.browserDot} />
               </div>
               <div className={styles.urlBar}>
-                yourstore.com/products/heavy-boxy-tee
+                {loaderData.storefrontHost}/products/
+                {loaderData.previewProduct.handle}
               </div>
             </div>
 
@@ -1141,12 +1225,24 @@ export default function FitPage() {
                   previewDevice === "mobile" ? styles.previewThumbMobile : ""
                 }`}
               >
-                <ShirtThumbIcon />
+                {loaderData.previewProduct.imageUrl ? (
+                  <img
+                    src={loaderData.previewProduct.imageUrl}
+                    alt={loaderData.previewProduct.imageAlt}
+                    className={styles.previewThumbImage}
+                  />
+                ) : (
+                  <ShirtThumbIcon />
+                )}
               </div>
 
               <div>
-                <p className={styles.previewProductName}>Heavyweight Boxy Tee</p>
-                <p className={styles.previewProductPrice}>$48.00</p>
+                <p className={styles.previewProductName}>
+                  {loaderData.previewProduct.title}
+                </p>
+                <p className={styles.previewProductPrice}>
+                  {loaderData.previewProduct.priceFormatted}
+                </p>
 
                 <div className={styles.swatches} aria-hidden="true">
                   <span
@@ -1169,7 +1265,7 @@ export default function FitPage() {
                     className={styles.sizeGuideOutlineButton}
                   >
                     <SizeTagIcon />
-                    <span>Size guide</span>
+                    <span>{guide.buttonLabel || "Size guide"}</span>
                   </button>
 
                   {isFitEnabled && (

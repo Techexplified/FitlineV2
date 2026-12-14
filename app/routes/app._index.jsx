@@ -1,20 +1,16 @@
-import { useState } from "react";
-import { useNavigate } from "react-router";
+import { useEffect, useState } from "react";
+import { redirect, useFetcher, useLoaderData } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
+import { COUNTRY_DEFAULTS } from "../lib/fitline-constants";
+import { getShopContext } from "../lib/shopify-data.server";
+import {
+  createDraftGuide,
+  getOrCreateShopSettings,
+  updateShopSettings,
+} from "../lib/guide-repository.server";
 import styles from "../styles/setup.module.css";
-
-const COUNTRY_DEFAULTS = [
-  { name: "India", unit: "cm", sizeStandard: "IN" },
-  { name: "United States", unit: "in", sizeStandard: "US" },
-  { name: "United Kingdom", unit: "cm", sizeStandard: "UK" },
-  { name: "Canada", unit: "in", sizeStandard: "US" },
-  { name: "Australia", unit: "cm", sizeStandard: "AU" },
-  { name: "Germany", unit: "cm", sizeStandard: "EU" },
-  { name: "France", unit: "cm", sizeStandard: "EU" },
-  { name: "Japan", unit: "cm", sizeStandard: "JP" },
-];
 
 const HOW_IT_WORKS_STEPS = [
   {
@@ -44,19 +40,62 @@ const HOW_IT_WORKS_STEPS = [
 ];
 
 export const loader = async ({ request }) => {
-  await authenticate.admin(request);
-  return null;
+  const { admin, session } = await authenticate.admin(request);
+  const shopContext = await getShopContext(admin, session.shop);
+  const settings = await getOrCreateShopSettings(session.shop, shopContext);
+
+  return {
+    storeCountry: settings.storeCountry,
+    themeEmbedEnabled: shopContext.themeEmbedEnabled,
+    themeEditorUrl: shopContext.themeEditorUrl,
+    mainThemeName: shopContext.mainThemeName,
+  };
+};
+
+export const action = async ({ request }) => {
+  const { admin, session } = await authenticate.admin(request);
+  const formData = await request.formData();
+  const intent = String(formData.get("intent") || "");
+
+  if (intent === "update-country") {
+    const countryName = String(formData.get("country") || "India");
+    const matched =
+      COUNTRY_DEFAULTS.find((c) => c.name === countryName) ||
+      COUNTRY_DEFAULTS[0];
+    await updateShopSettings(session.shop, {
+      storeCountry: matched.name,
+      defaultUnit: matched.unit,
+      defaultSizeStandard: matched.sizeStandard,
+    });
+    return { ok: true, countryName: matched.name };
+  }
+
+  if (intent === "check-theme") {
+    const shopContext = await getShopContext(admin, session.shop);
+    await updateShopSettings(session.shop, {
+      themeEmbedEnabled: shopContext.themeEmbedEnabled,
+    });
+    return {
+      ok: true,
+      checkedTheme: true,
+      themeEmbedEnabled: shopContext.themeEmbedEnabled,
+      mainThemeName: shopContext.mainThemeName,
+    };
+  }
+
+  if (intent === "start-wizard") {
+    const shopContext = await getShopContext(admin, session.shop);
+    const settings = await getOrCreateShopSettings(session.shop, shopContext);
+    const draft = await createDraftGuide(session.shop, settings);
+    return redirect(`/app/choose-products?guideId=${draft.id}`);
+  }
+
+  return { ok: false };
 };
 
 function ThemeEmbedIcon() {
   return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-    >
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <rect
         x="2"
         y="2.5"
@@ -66,14 +105,7 @@ function ThemeEmbedIcon() {
         stroke="currentColor"
         strokeWidth="1.4"
       />
-      <line
-        x1="2"
-        y1="6"
-        x2="14"
-        y2="6"
-        stroke="currentColor"
-        strokeWidth="1.4"
-      />
+      <line x1="2" y1="6" x2="14" y2="6" stroke="currentColor" strokeWidth="1.4" />
       <line
         x1="5"
         y1="9"
@@ -89,13 +121,7 @@ function ThemeEmbedIcon() {
 
 function LocationPinIcon() {
   return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-    >
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path
         d="M8 14s4.5-4.1 4.5-7.6A4.5 4.5 0 0 0 3.5 6.4C3.5 9.9 8 14 8 14Z"
         stroke="currentColor"
@@ -109,13 +135,7 @@ function LocationPinIcon() {
 
 function ChevronDownIcon() {
   return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-    >
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path
         d="M4.5 6.25L8 9.75L11.5 6.25"
         stroke="currentColor"
@@ -129,13 +149,7 @@ function ChevronDownIcon() {
 
 function CameraIcon() {
   return (
-    <svg
-      width="17"
-      height="17"
-      viewBox="0 0 18 18"
-      fill="none"
-      aria-hidden="true"
-    >
+    <svg width="17" height="17" viewBox="0 0 18 18" fill="none" aria-hidden="true">
       <path
         d="M3 6.2C3 5.54 3.54 5 4.2 5H5.8L6.8 3.6H11.2L12.2 5H13.8C14.46 5 15 5.54 15 6.2V13.2C15 13.86 14.46 14.4 13.8 14.4H4.2C3.54 14.4 3 13.86 3 13.2V6.2Z"
         stroke="currentColor"
@@ -149,13 +163,7 @@ function CameraIcon() {
 
 function ListIcon() {
   return (
-    <svg
-      width="17"
-      height="17"
-      viewBox="0 0 18 18"
-      fill="none"
-      aria-hidden="true"
-    >
+    <svg width="17" height="17" viewBox="0 0 18 18" fill="none" aria-hidden="true">
       <circle cx="4.2" cy="5.2" r="0.9" fill="currentColor" />
       <circle cx="4.2" cy="9" r="0.9" fill="currentColor" />
       <circle cx="4.2" cy="12.8" r="0.9" fill="currentColor" />
@@ -171,13 +179,7 @@ function ListIcon() {
 
 function MonitorIcon() {
   return (
-    <svg
-      width="17"
-      height="17"
-      viewBox="0 0 18 18"
-      fill="none"
-      aria-hidden="true"
-    >
+    <svg width="17" height="17" viewBox="0 0 18 18" fill="none" aria-hidden="true">
       <rect
         x="2.5"
         y="3.5"
@@ -199,13 +201,7 @@ function MonitorIcon() {
 
 function ExpandIcon() {
   return (
-    <svg
-      width="17"
-      height="17"
-      viewBox="0 0 18 18"
-      fill="none"
-      aria-hidden="true"
-    >
+    <svg width="17" height="17" viewBox="0 0 18 18" fill="none" aria-hidden="true">
       <path
         d="M11.2 3.8H14.2V6.8M14 4L10.3 7.7M6.8 14.2H3.8V11.2M4 14L7.7 10.3"
         stroke="currentColor"
@@ -218,34 +214,60 @@ function ExpandIcon() {
 }
 
 export default function Index() {
-  const navigate = useNavigate();
+  const loaderData = useLoaderData();
+  const fetcher = useFetcher();
   const shopify = useAppBridge();
-  const [isThemeEnabled, setIsThemeEnabled] = useState(false);
-  const [selectedCountry, setSelectedCountry] = useState("India");
+
+  const [isThemeEnabled, setIsThemeEnabled] = useState(
+    Boolean(loaderData.themeEmbedEnabled),
+  );
+  const [selectedCountry, setSelectedCountry] = useState(
+    loaderData.storeCountry || "India",
+  );
+
+  useEffect(() => {
+    setIsThemeEnabled(Boolean(loaderData.themeEmbedEnabled));
+  }, [loaderData.themeEmbedEnabled]);
+
+  useEffect(() => {
+    if (fetcher.data?.checkedTheme) {
+      const enabled = Boolean(fetcher.data.themeEmbedEnabled);
+      setIsThemeEnabled(enabled);
+      shopify?.toast?.show(
+        enabled
+          ? `Fitline size guide is enabled on ${fetcher.data.mainThemeName}`
+          : `Fitline size guide is still disabled in ${fetcher.data.mainThemeName}. Save in theme editor first.`,
+      );
+    }
+  }, [fetcher.data, shopify]);
 
   const activeCountry =
     COUNTRY_DEFAULTS.find((country) => country.name === selectedCountry) ||
     COUNTRY_DEFAULTS[0];
 
+  const isCheckingTheme =
+    fetcher.state !== "idle" &&
+    fetcher.formData?.get("intent") === "check-theme";
+
   const handleOpenThemeEditor = () => {
-    shopify?.toast?.show("Opening theme editor...");
+    window.open(loaderData.themeEditorUrl, "_blank", "noopener,noreferrer");
   };
 
   const handleCheckThemeStatus = () => {
-    setIsThemeEnabled((prev) => {
-      const next = !prev;
-      shopify?.toast?.show(
-        next
-          ? "Fitline size guide detected in theme"
-          : "Fitline size guide is not turned on yet",
-      );
-      return next;
-    });
+    fetcher.submit({ intent: "check-theme" }, { method: "POST" });
+  };
+
+  const handleCountryChange = (nextCountry) => {
+    setSelectedCountry(nextCountry);
+    fetcher.submit(
+      { intent: "update-country", country: nextCountry },
+      { method: "POST" },
+    );
   };
 
   const handleGetStarted = () => {
     if (!isThemeEnabled) return;
-    navigate("/app/choose-products");
+    fetcher.submit({ intent: "start-wizard" }, { method: "POST" });
   };
 
   return (
@@ -309,9 +331,12 @@ export default function Index() {
                 <button
                   type="button"
                   className={styles.textLinkButton}
+                  disabled={isCheckingTheme}
                   onClick={handleCheckThemeStatus}
                 >
-                  I&apos;ve turned it on, check again
+                  {isCheckingTheme
+                    ? "Checking theme..."
+                    : "I've turned it on, check again"}
                 </button>
               </div>
             </div>
@@ -335,7 +360,7 @@ export default function Index() {
                     aria-label="Where is your store based?"
                     className={styles.select}
                     value={selectedCountry}
-                    onChange={(event) => setSelectedCountry(event.target.value)}
+                    onChange={(event) => handleCountryChange(event.target.value)}
                   >
                     {COUNTRY_DEFAULTS.map((country) => (
                       <option key={country.name} value={country.name}>
@@ -353,9 +378,12 @@ export default function Index() {
               </div>
 
               <p className={styles.caption}>
-                New charts start in <strong>{activeCountry.unit}</strong> with{" "}
-                <strong>{activeCountry.sizeStandard}</strong> sizes added. You
-                can change this any time.
+                New charts start in{" "}
+                <strong>
+                  {activeCountry.unit === "inches" ? "in" : activeCountry.unit}
+                </strong>{" "}
+                with <strong>{activeCountry.sizeStandard}</strong> sizes added.
+                You can change this any time.
               </p>
             </div>
           </div>
@@ -395,7 +423,7 @@ export default function Index() {
           </button>
           <p className={styles.ctaNote}>
             {isThemeEnabled
-              ? "Fitline is turned on in your theme"
+              ? `Fitline is turned on in ${loaderData.mainThemeName}`
               : "Turn on Fitline in your theme to continue"}
           </p>
         </div>

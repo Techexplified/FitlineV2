@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router";
+import { redirect, useFetcher, useLoaderData, useNavigate } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
+import prisma from "../db.server";
 import { authenticate } from "../shopify.server";
+import { safeJsonParse } from "../lib/fitline-constants";
+import { getShopContext, getStoreProducts } from "../lib/shopify-data.server";
+import {
+  getGuideByIdOrDraft,
+  getOrCreateShopSettings,
+} from "../lib/guide-repository.server";
 import styles from "../styles/choose-products.module.css";
 
 const WIZARD_STEPS = [
@@ -11,212 +18,115 @@ const WIZARD_STEPS = [
   { number: 4, label: "Fit" },
 ];
 
-const CATEGORIES = [
-  "All",
-  "Tops",
-  "Bottoms",
-  "Shoes",
-  "Rings",
-  "Gift cards",
-  "Uncategorized",
-];
-
-const CATALOG_PRODUCTS = [
-  {
-    id: "heavyweight-boxy-tee",
-    name: "Heavyweight Boxy Tee",
-    category: "Tops",
-    price: "$48.00",
-    handle: "heavy-boxy-tee",
-    icon: "tops",
-  },
-  {
-    id: "linen-shirt",
-    name: "Linen Shirt",
-    category: "Tops",
-    price: "$62.00",
-    handle: "linen-shirt",
-    icon: "tops",
-  },
-  {
-    id: "oversized-hoodie",
-    name: "Oversized Hoodie",
-    category: "Tops",
-    price: "$75.00",
-    handle: "oversized-hoodie",
-    icon: "tops",
-  },
-  {
-    id: "slim-jeans",
-    name: "Slim Jeans",
-    category: "Bottoms",
-    price: "$70.00",
-    handle: "slim-jeans",
-    icon: "bottoms",
-  },
-  {
-    id: "cargo-pants",
-    name: "Cargo Pants",
-    category: "Bottoms",
-    price: "$66.00",
-    handle: "cargo-pants",
-    icon: "bottoms",
-  },
-  {
-    id: "running-sneakers",
-    name: "Running Sneakers",
-    category: "Shoes",
-    price: "$110.00",
-    handle: "running-sneakers",
-    icon: "shoes",
-  },
-  {
-    id: "canvas-low-tops",
-    name: "Canvas Low Tops",
-    category: "Shoes",
-    price: "$58.00",
-    handle: "canvas-low-tops",
-    icon: "shoes",
-  },
-  {
-    id: "silver-band-ring",
-    name: "Silver Band Ring",
-    category: "Rings",
-    price: "$35.00",
-    handle: "silver-band-ring",
-    icon: "rings",
-  },
-  {
-    id: "crew-neck-tee",
-    name: "Crew Neck Tee",
-    category: "Tops",
-    price: "$28.00",
-    handle: "crew-neck-tee",
-    icon: "tops",
-  },
-  {
-    id: "pleated-shorts",
-    name: "Pleated Shorts",
-    category: "Bottoms",
-    price: "$40.00",
-    handle: "pleated-shorts",
-    icon: "bottoms",
-  },
-];
-
-const DEFAULT_SELECTED_IDS = [
-  "heavyweight-boxy-tee",
-  "linen-shirt",
-  "oversized-hoodie",
-  "crew-neck-tee",
-];
-
 export const loader = async ({ request }) => {
-  await authenticate.admin(request);
-  return null;
+  const { admin, session } = await authenticate.admin(request);
+  const url = new URL(request.url);
+  const guideIdParam = url.searchParams.get("guideId");
+
+  const [shopContext, catalog] = await Promise.all([
+    getShopContext(admin, session.shop),
+    getStoreProducts(admin, 150),
+  ]);
+  const settings = await getOrCreateShopSettings(session.shop, shopContext);
+  const guide = await getGuideByIdOrDraft(session.shop, guideIdParam, settings);
+
+  return {
+    guideId: guide.id,
+    selectionMode: guide.selectionMode,
+    selectedProductIds: guide.productIds,
+    products: catalog.products,
+    totalCount: catalog.totalCount,
+    storefrontHost: shopContext.storefrontUrl.replace(/^https?:\/\//, ""),
+  };
 };
 
-function renderProductIcon(type, size) {
-  switch (type) {
-    case "tops":
-      return (
-        <svg
-          width={size}
-          height={size}
-          viewBox="0 0 48 48"
-          fill="none"
-          aria-hidden="true"
-        >
-          <path
-            d="M16 10L10 14.5L13 21L17 19V38H31V19L35 21L38 14.5L32 10C30.4 12.6 27.4 14 24 14C20.6 14 17.6 12.6 16 10Z"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinejoin="round"
-          />
-        </svg>
-      );
-    case "bottoms":
-      return (
-        <svg
-          width={size}
-          height={size}
-          viewBox="0 0 48 48"
-          fill="none"
-          aria-hidden="true"
-        >
-          <rect
-            x="13"
-            y="14"
-            width="22"
-            height="20"
-            rx="1.5"
-            stroke="currentColor"
-            strokeWidth="2.4"
-          />
-          <path
-            d="M13 21H35M21.5 14V18.5M26.5 14V18.5"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-        </svg>
-      );
-    case "shoes":
-      return (
-        <svg
-          width={size}
-          height={size}
-          viewBox="0 0 48 48"
-          fill="none"
-          aria-hidden="true"
-        >
-          <path
-            d="M11 20V31C11 32.1 11.9 33 13 33H36C37.1 33 38 32.1 38 31V28.5C38 26.8 36.8 25.4 35.1 25L26 23L22 17H14C12.3 17 11 18.3 11 20Z"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinejoin="round"
-          />
-        </svg>
-      );
-    case "rings":
-      return (
-        <svg
-          width={size}
-          height={size}
-          viewBox="0 0 48 48"
-          fill="none"
-          aria-hidden="true"
-        >
-          <circle
-            cx="24"
-            cy="24"
-            r="12"
-            stroke="currentColor"
-            strokeWidth="2.4"
-          />
-          <circle
-            cx="24"
-            cy="24"
-            r="6.5"
-            stroke="currentColor"
-            strokeWidth="2.2"
-          />
-        </svg>
-      );
-    default:
-      return null;
+export const action = async ({ request }) => {
+  const { session } = await authenticate.admin(request);
+  const formData = await request.formData();
+  const guideId = String(formData.get("guideId") || "");
+  const selectionMode = String(formData.get("selectionMode") || "all");
+  const productIds = safeJsonParse(
+    String(formData.get("productIds") || "[]"),
+    [],
+  );
+
+  if (guideId) {
+    await prisma.sizeGuide.updateMany({
+      where: { id: guideId, shop: session.shop },
+      data: {
+        selectionMode: selectionMode === "specific" ? "specific" : "all",
+        productIdsJson: JSON.stringify(
+          Array.isArray(productIds) ? productIds : [],
+        ),
+      },
+    });
   }
+
+  return redirect(`/app/build-chart?guideId=${guideId}`);
+};
+
+function renderFallbackProductIcon(category, size) {
+  const normalized = (category || "").toLowerCase();
+  if (normalized.includes("shoe") || normalized.includes("foot")) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <path
+          d="M11 20V31C11 32.1 11.9 33 13 33H36C37.1 33 38 32.1 38 31V28.5C38 26.8 36.8 25.4 35.1 25L26 23L22 17H14C12.3 17 11 18.3 11 20Z"
+          stroke="currentColor"
+          strokeWidth="2.4"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  if (normalized.includes("ring") || normalized.includes("jewel")) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <circle cx="24" cy="24" r="12" stroke="currentColor" strokeWidth="2.4" />
+        <circle cx="24" cy="24" r="6.5" stroke="currentColor" strokeWidth="2.2" />
+      </svg>
+    );
+  }
+  if (
+    normalized.includes("bottom") ||
+    normalized.includes("pant") ||
+    normalized.includes("jean")
+  ) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <rect
+          x="13"
+          y="14"
+          width="22"
+          height="20"
+          rx="1.5"
+          stroke="currentColor"
+          strokeWidth="2.4"
+        />
+        <path
+          d="M13 21H35M21.5 14V18.5M26.5 14V18.5"
+          stroke="currentColor"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
+      <path
+        d="M16 10L10 14.5L13 21L17 19V38H31V19L35 21L38 14.5L32 10C30.4 12.6 27.4 14 24 14C20.6 14 17.6 12.6 16 10Z"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
 }
 
 function SizeTagIcon() {
   return (
-    <svg
-      width="13"
-      height="13"
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-    >
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path
         d="M8.7 2.4H3.4C2.85 2.4 2.4 2.85 2.4 3.4V8.7C2.4 9.05 2.54 9.38 2.79 9.63L7.29 14.13C7.8 14.64 8.63 14.64 9.14 14.13L14.13 9.14C14.64 8.63 14.64 7.8 14.13 7.29L9.63 2.79C9.38 2.54 9.05 2.4 8.7 2.4Z"
         stroke="currentColor"
@@ -230,13 +140,7 @@ function SizeTagIcon() {
 
 function SearchIcon() {
   return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-    >
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.4" />
       <path
         d="M10.5 10.5L13.5 13.5"
@@ -250,13 +154,7 @@ function SearchIcon() {
 
 function CloseIcon() {
   return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-    >
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path
         d="M4 4L12 12M12 4L4 12"
         stroke="currentColor"
@@ -269,13 +167,7 @@ function CloseIcon() {
 
 function CheckIcon() {
   return (
-    <svg
-      width="11"
-      height="11"
-      viewBox="0 0 12 12"
-      fill="none"
-      aria-hidden="true"
-    >
+    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
       <path
         d="M2.5 6.2L4.9 8.6L9.5 3.8"
         stroke="currentColor"
@@ -288,14 +180,27 @@ function CheckIcon() {
 }
 
 export default function ChooseProductsPage() {
+  const loaderData = useLoaderData();
   const navigate = useNavigate();
+  const fetcher = useFetcher();
 
-  const [selectionMode, setSelectionMode] = useState("all");
-  const [selectedProductIds, setSelectedProductIds] = useState(
-    DEFAULT_SELECTED_IDS,
+  const products = loaderData.products;
+  const categories = useMemo(() => {
+    const distinct = Array.from(
+      new Set(products.map((product) => product.category)),
+    );
+    return ["All", ...distinct];
+  }, [products]);
+
+  const [selectionMode, setSelectionMode] = useState(
+    loaderData.selectionMode || "all",
   );
-  const [draftSelectedIds, setDraftSelectedIds] =
-    useState(DEFAULT_SELECTED_IDS);
+  const [selectedProductIds, setSelectedProductIds] = useState(
+    loaderData.selectedProductIds || [],
+  );
+  const [draftSelectedIds, setDraftSelectedIds] = useState(
+    loaderData.selectedProductIds || [],
+  );
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -316,16 +221,16 @@ export default function ChooseProductsPage() {
 
   const filteredProducts = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return CATALOG_PRODUCTS.filter((product) => {
+    return products.filter((product) => {
       const matchesCategory =
         activeCategory === "All" || product.category === activeCategory;
       const matchesQuery =
         !query ||
-        product.name.toLowerCase().includes(query) ||
+        product.title.toLowerCase().includes(query) ||
         product.category.toLowerCase().includes(query);
       return matchesCategory && matchesQuery;
     });
-  }, [activeCategory, searchQuery]);
+  }, [products, activeCategory, searchQuery]);
 
   const allFilteredSelected =
     filteredProducts.length > 0 &&
@@ -333,19 +238,29 @@ export default function ChooseProductsPage() {
 
   const selectedProducts = useMemo(
     () =>
-      CATALOG_PRODUCTS.filter((product) =>
-        selectedProductIds.includes(product.id),
-      ),
-    [selectedProductIds],
+      products.filter((product) => selectedProductIds.includes(product.id)),
+    [products, selectedProductIds],
   );
 
   const previewPool =
     selectionMode === "specific" && selectedProducts.length > 0
       ? selectedProducts
-      : CATALOG_PRODUCTS;
+      : products;
+
+  const fallbackPreview = {
+    id: "placeholder",
+    title: "Your store product",
+    handle: "sample-product",
+    category: "Tops",
+    priceFormatted: "$0.00",
+    imageUrl: null,
+    imageAlt: "Product",
+  };
 
   const activePreviewProduct =
-    previewPool[previewProductIndex % previewPool.length] || CATALOG_PRODUCTS[0];
+    previewPool.length > 0
+      ? previewPool[previewProductIndex % previewPool.length]
+      : fallbackPreview;
 
   const openProductModal = () => {
     setDraftSelectedIds(selectedProductIds);
@@ -376,7 +291,9 @@ export default function ChooseProductsPage() {
         prev.filter((id) => !filteredIds.includes(id)),
       );
     } else {
-      setDraftSelectedIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+      setDraftSelectedIds((prev) =>
+        Array.from(new Set([...prev, ...filteredIds])),
+      );
     }
   };
 
@@ -387,22 +304,27 @@ export default function ChooseProductsPage() {
     setIsModalOpen(false);
   };
 
-  const handleCancelModal = () => {
-    setIsModalOpen(false);
-  };
-
   const handleSwitchPreviewProduct = () => {
+    if (previewPool.length <= 1) return;
     setPreviewProductIndex((prev) => (prev + 1) % previewPool.length);
   };
 
   const handleContinue = () => {
-    navigate("/app/build-chart");
+    fetcher.submit(
+      {
+        guideId: loaderData.guideId,
+        selectionMode,
+        productIds: JSON.stringify(selectedProductIds),
+      },
+      { method: "POST" },
+    );
   };
 
+  const isSaving = fetcher.state !== "idle";
   const selectedCount = draftSelectedIds.length;
-  const draftMiniPreviewProducts = CATALOG_PRODUCTS.filter((product) =>
-    draftSelectedIds.includes(product.id),
-  ).slice(0, 4);
+  const draftMiniPreviewProducts = products
+    .filter((product) => draftSelectedIds.includes(product.id))
+    .slice(0, 4);
 
   return (
     <div className={styles.page}>
@@ -472,7 +394,8 @@ export default function ChooseProductsPage() {
                   className={styles.modeDescription}
                   style={{ display: "block" }}
                 >
-                  Show the guide on every product in your catalog.
+                  Show the guide on every product in your catalog (
+                  {loaderData.totalCount} total).
                 </span>
               </span>
             </button>
@@ -540,11 +463,13 @@ export default function ChooseProductsPage() {
                 type="button"
                 className={styles.continueButton}
                 disabled={
-                  selectionMode === "specific" && selectedProductIds.length === 0
+                  isSaving ||
+                  (selectionMode === "specific" &&
+                    selectedProductIds.length === 0)
                 }
                 onClick={handleContinue}
               >
-                Continue
+                {isSaving ? "Saving..." : "Continue"}
               </button>
             </div>
           </div>
@@ -587,7 +512,8 @@ export default function ChooseProductsPage() {
                 <span className={styles.browserDot} />
               </div>
               <div className={styles.urlBar}>
-                yourstore.com/products/{activePreviewProduct.handle}
+                {loaderData.storefrontHost}/products/
+                {activePreviewProduct.handle}
               </div>
             </div>
 
@@ -601,15 +527,23 @@ export default function ChooseProductsPage() {
                   previewDevice === "mobile" ? styles.previewThumbnailMobile : ""
                 }`}
               >
-                {renderProductIcon(activePreviewProduct.icon, 42)}
+                {activePreviewProduct.imageUrl ? (
+                  <img
+                    src={activePreviewProduct.imageUrl}
+                    alt={activePreviewProduct.imageAlt}
+                    className={styles.previewThumbImage}
+                  />
+                ) : (
+                  renderFallbackProductIcon(activePreviewProduct.category, 42)
+                )}
               </div>
 
               <div className={styles.previewDetails}>
                 <p className={styles.previewProductName}>
-                  {activePreviewProduct.name}
+                  {activePreviewProduct.title}
                 </p>
                 <p className={styles.previewProductPrice}>
-                  {activePreviewProduct.price}
+                  {activePreviewProduct.priceFormatted}
                 </p>
 
                 <div className={styles.swatches} aria-hidden="true">
@@ -636,12 +570,15 @@ export default function ChooseProductsPage() {
 
             <div className={styles.previewScopeBox}>
               {selectionMode === "all" ? (
-                <span>Shown on all 25 products</span>
+                <span>
+                  Shown on all {loaderData.totalCount} product
+                  {loaderData.totalCount === 1 ? "" : "s"}
+                </span>
               ) : (
                 <>
                   <span>
                     {selectedProducts.length > 0
-                      ? activePreviewProduct.name
+                      ? activePreviewProduct.title
                       : "No products selected"}
                   </span>
                   {selectedProducts.length > 1 && (
@@ -689,7 +626,7 @@ export default function ChooseProductsPage() {
                 type="button"
                 className={styles.modalCloseButton}
                 aria-label="Close choose products modal"
-                onClick={handleCancelModal}
+                onClick={() => setIsModalOpen(false)}
               >
                 <CloseIcon />
               </button>
@@ -721,8 +658,12 @@ export default function ChooseProductsPage() {
               </label>
             </div>
 
-            <div className={styles.categoryRow} role="tablist" aria-label="Product categories">
-              {CATEGORIES.map((category) => {
+            <div
+              className={styles.categoryRow}
+              role="tablist"
+              aria-label="Product categories"
+            >
+              {categories.map((category) => {
                 const isActive = activeCategory === category;
                 return (
                   <button
@@ -758,7 +699,15 @@ export default function ChooseProductsPage() {
                           isSelected ? styles.productThumbSelected : ""
                         }`}
                       >
-                        {renderProductIcon(product.icon, 44)}
+                        {product.imageUrl ? (
+                          <img
+                            src={product.imageUrl}
+                            alt={product.imageAlt}
+                            className={styles.productThumbImage}
+                          />
+                        ) : (
+                          renderFallbackProductIcon(product.category, 44)
+                        )}
                         <span
                           className={`${styles.productCheckBadge} ${
                             isSelected ? styles.productCheckBadgeSelected : ""
@@ -767,9 +716,9 @@ export default function ChooseProductsPage() {
                           <CheckIcon />
                         </span>
                       </div>
-                      <span className={styles.productName}>{product.name}</span>
+                      <span className={styles.productName}>{product.title}</span>
                       <span className={styles.productMeta}>
-                        {product.category} · {product.price}
+                        {product.category} · {product.priceFormatted}
                       </span>
                     </button>
                   );
@@ -777,7 +726,9 @@ export default function ChooseProductsPage() {
               </div>
             ) : (
               <div className={styles.emptyGrid}>
-                No products match your current filter.
+                {products.length === 0
+                  ? "No products found in your Shopify store yet."
+                  : "No products match your current filter."}
               </div>
             )}
 
@@ -787,7 +738,7 @@ export default function ChooseProductsPage() {
                   <div className={styles.miniThumbRow} aria-hidden="true">
                     {draftMiniPreviewProducts.map((product) => (
                       <span key={product.id} className={styles.miniThumb}>
-                        {renderProductIcon(product.icon, 14)}
+                        {renderFallbackProductIcon(product.category, 14)}
                       </span>
                     ))}
                   </div>
@@ -811,7 +762,7 @@ export default function ChooseProductsPage() {
                 <button
                   type="button"
                   className={styles.cancelButton}
-                  onClick={handleCancelModal}
+                  onClick={() => setIsModalOpen(false)}
                 >
                   Cancel
                 </button>

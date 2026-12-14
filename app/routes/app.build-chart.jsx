@@ -1,8 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { redirect, useFetcher, useLoaderData, useNavigate } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
+import prisma from "../db.server";
 import { authenticate } from "../shopify.server";
+import {
+  INTERNATIONAL_COUNTRIES,
+  PLAN_CONFIG,
+  safeJsonParse,
+  TEMPLATES,
+} from "../lib/fitline-constants";
+import {
+  getShopContext,
+  getStoreProducts,
+  uploadImageToShopifyFiles,
+} from "../lib/shopify-data.server";
+import { extractChartFromImage } from "../lib/ai-chart-extractor.server";
+import {
+  getGuideByIdOrDraft,
+  getOrCreateShopSettings,
+  updateShopSettings,
+} from "../lib/guide-repository.server";
 import styles from "../styles/build-chart.module.css";
 
 const WIZARD_STEPS = [
@@ -12,286 +30,172 @@ const WIZARD_STEPS = [
   { number: 4, label: "Fit" },
 ];
 
-const TEMPLATES = [
-  {
-    id: "apparel",
-    title: "Apparel",
-    subtitle: "tops & tees",
-    measurements: ["Chest", "Waist", "Length"],
-    rows: [
-      {
-        id: "xs",
-        size: "XS",
-        intl: { US: "2", UK: "6", EU: "34", IN: "34", JP: "5" },
-        values: { Chest: "86 to 91", Waist: "71", Length: "66" },
-      },
-      {
-        id: "s",
-        size: "S",
-        intl: { US: "4", UK: "8", EU: "36", IN: "36", JP: "7" },
-        values: { Chest: "91 to 96", Waist: "76", Length: "69" },
-      },
-      {
-        id: "m",
-        size: "M",
-        intl: { US: "6", UK: "10", EU: "38", IN: "38", JP: "9" },
-        values: { Chest: "96 to 101", Waist: "81", Length: "72" },
-      },
-      {
-        id: "l",
-        size: "L",
-        intl: { US: "8", UK: "12", EU: "40", IN: "40", JP: "11" },
-        values: { Chest: "101 to 106", Waist: "86", Length: "74" },
-      },
-      {
-        id: "xl",
-        size: "XL",
-        intl: { US: "10", UK: "14", EU: "42", IN: "42", JP: "13" },
-        values: { Chest: "106 to 112", Waist: "91", Length: "76" },
-      },
-    ],
-  },
-  {
-    id: "footwear",
-    title: "Footwear",
-    subtitle: "US / EU / cm",
-    measurements: ["Foot length"],
-    rows: [
-      {
-        id: "f1",
-        size: "7",
-        intl: { US: "7", UK: "6", EU: "40", IN: "6", JP: "25" },
-        values: { "Foot length": "25" },
-      },
-      {
-        id: "f2",
-        size: "8",
-        intl: { US: "8", UK: "7", EU: "41", IN: "7", JP: "26" },
-        values: { "Foot length": "26" },
-      },
-      {
-        id: "f3",
-        size: "9",
-        intl: { US: "9", UK: "8", EU: "42", IN: "8", JP: "27" },
-        values: { "Foot length": "27" },
-      },
-      {
-        id: "f4",
-        size: "10",
-        intl: { US: "10", UK: "9", EU: "43", IN: "9", JP: "28" },
-        values: { "Foot length": "28" },
-      },
-      {
-        id: "f5",
-        size: "11",
-        intl: { US: "11", UK: "10", EU: "44", IN: "10", JP: "29" },
-        values: { "Foot length": "29" },
-      },
-    ],
-  },
-  {
-    id: "rings",
-    title: "Rings",
-    subtitle: "inner diameter",
-    measurements: ["Diameter", "Circumference"],
-    rows: [
-      {
-        id: "r1",
-        size: "5",
-        intl: { US: "5", UK: "J 1/2", EU: "49", IN: "9", JP: "9" },
-        values: { Diameter: "1.6", Circumference: "4.9" },
-      },
-      {
-        id: "r2",
-        size: "6",
-        intl: { US: "6", UK: "L 1/2", EU: "52", IN: "12", JP: "11" },
-        values: { Diameter: "1.7", Circumference: "5.2" },
-      },
-      {
-        id: "r3",
-        size: "7",
-        intl: { US: "7", UK: "N 1/2", EU: "54", IN: "14", JP: "14" },
-        values: { Diameter: "1.7", Circumference: "5.4" },
-      },
-      {
-        id: "r4",
-        size: "8",
-        intl: { US: "8", UK: "P 1/2", EU: "57", IN: "17", JP: "16" },
-        values: { Diameter: "1.8", Circumference: "5.7" },
-      },
-      {
-        id: "r5",
-        size: "9",
-        intl: { US: "9", UK: "R 1/2", EU: "60", IN: "19", JP: "18" },
-        values: { Diameter: "1.9", Circumference: "6.0" },
-      },
-    ],
-  },
-  {
-    id: "kids",
-    title: "Kids",
-    subtitle: "by age",
-    measurements: ["Height", "Chest"],
-    rows: [
-      {
-        id: "k1",
-        size: "2Y",
-        intl: { US: "2T", UK: "2-3", EU: "92", IN: "2-3", JP: "90" },
-        values: { Height: "86 to 92", Chest: "53" },
-      },
-      {
-        id: "k2",
-        size: "4Y",
-        intl: { US: "4T", UK: "3-4", EU: "104", IN: "3-4", JP: "100" },
-        values: { Height: "98 to 104", Chest: "56" },
-      },
-      {
-        id: "k3",
-        size: "6Y",
-        intl: { US: "6", UK: "5-6", EU: "116", IN: "5-6", JP: "120" },
-        values: { Height: "110 to 116", Chest: "60" },
-      },
-      {
-        id: "k4",
-        size: "8Y",
-        intl: { US: "8", UK: "7-8", EU: "128", IN: "7-8", JP: "130" },
-        values: { Height: "122 to 128", Chest: "64" },
-      },
-      {
-        id: "k5",
-        size: "10Y",
-        intl: { US: "10", UK: "9-10", EU: "140", IN: "9-10", JP: "140" },
-        values: { Height: "134 to 140", Chest: "70" },
-      },
-    ],
-  },
-  {
-    id: "intimates",
-    title: "Intimates",
-    subtitle: "band & cup",
-    measurements: ["Underbust", "Bust"],
-    rows: [
-      {
-        id: "i1",
-        size: "32A",
-        intl: { US: "32A", UK: "32A", EU: "70A", IN: "32A", JP: "A70" },
-        values: { Underbust: "68 to 72", Bust: "81 to 83" },
-      },
-      {
-        id: "i2",
-        size: "32B",
-        intl: { US: "32B", UK: "32B", EU: "70B", IN: "32B", JP: "B70" },
-        values: { Underbust: "68 to 72", Bust: "83 to 85" },
-      },
-      {
-        id: "i3",
-        size: "34B",
-        intl: { US: "34B", UK: "34B", EU: "75B", IN: "34B", JP: "B75" },
-        values: { Underbust: "73 to 77", Bust: "88 to 90" },
-      },
-      {
-        id: "i4",
-        size: "34C",
-        intl: { US: "34C", UK: "34C", EU: "75C", IN: "34C", JP: "C75" },
-        values: { Underbust: "73 to 77", Bust: "90 to 92" },
-      },
-      {
-        id: "i5",
-        size: "36C",
-        intl: { US: "36C", UK: "36C", EU: "80C", IN: "36C", JP: "C80" },
-        values: { Underbust: "78 to 82", Bust: "95 to 97" },
-      },
-    ],
-  },
-  {
-    id: "custom",
-    title: "Custom",
-    subtitle: "your own product",
-    measurements: ["Width", "Length"],
-    rows: [
-      {
-        id: "c1",
-        size: "S",
-        intl: { US: "S", UK: "S", EU: "S", IN: "S", JP: "S" },
-        values: { Width: "48", Length: "68" },
-      },
-      {
-        id: "c2",
-        size: "M",
-        intl: { US: "M", UK: "M", EU: "M", IN: "M", JP: "M" },
-        values: { Width: "52", Length: "71" },
-      },
-      {
-        id: "c3",
-        size: "L",
-        intl: { US: "L", UK: "L", EU: "L", IN: "L", JP: "L" },
-        values: { Width: "56", Length: "74" },
-      },
-    ],
-  },
-];
-
-const INTERNATIONAL_COUNTRIES = [
-  { code: "US", name: "United States" },
-  { code: "UK", name: "United Kingdom" },
-  { code: "EU", name: "Europe" },
-  { code: "IN", name: "India" },
-  { code: "JP", name: "Japan" },
-  { code: "AU", name: "Australia" },
-  { code: "CN", name: "China" },
-  { code: "KR", name: "South Korea" },
-  { code: "BR", name: "Brazil" },
-  { code: "MX", name: "Mexico" },
-  { code: "FR", name: "France" },
-  { code: "IT", name: "Italy" },
-  { code: "DE", name: "Germany" },
-  { code: "AE", name: "UAE" },
-  { code: "CA", name: "Canada" },
-];
+const INITIAL_IMAGE_IMPORT_COLUMNS = ["Chest", "Waist", "Length"];
 
 const INITIAL_IMAGE_IMPORT_ROWS = [
   {
     id: "imp-1",
     size: "S",
-    chest: "91 to 96",
-    waist: "76",
-    length: "69",
+    values: { Chest: "91 to 96", Waist: "76", Length: "69" },
     uncertain: {},
   },
   {
     id: "imp-2",
     size: "M",
-    chest: "96 to 101",
-    waist: "81",
-    length: "72",
-    uncertain: { chest: true },
+    values: { Chest: "96 to 101", Waist: "81", Length: "72" },
+    uncertain: { Chest: true },
   },
   {
     id: "imp-3",
     size: "L",
-    chest: "101 to 106",
-    waist: "86",
-    length: "74",
-    uncertain: { length: true },
+    values: { Chest: "101 to 106", Waist: "86", Length: "74" },
+    uncertain: { Length: true },
   },
   {
     id: "imp-4",
     size: "XL",
-    chest: "106 to 112",
-    waist: "91",
-    length: "76",
+    values: { Chest: "106 to 112", Waist: "91", Length: "76" },
     uncertain: {},
   },
 ];
 
 export const loader = async ({ request }) => {
-  await authenticate.admin(request);
-  return null;
+  const { admin, session } = await authenticate.admin(request);
+  const url = new URL(request.url);
+  const guideIdParam = url.searchParams.get("guideId");
+
+  const [shopContext, catalog] = await Promise.all([
+    getShopContext(admin, session.shop),
+    getStoreProducts(admin, 50),
+  ]);
+  const settings = await getOrCreateShopSettings(session.shop, shopContext);
+  const guide = await getGuideByIdOrDraft(session.shop, guideIdParam, settings);
+  const planLimits = PLAN_CONFIG[settings.plan] || PLAN_CONFIG.free;
+
+  const matchedProduct =
+    (guide.selectionMode === "specific" &&
+      catalog.products.find((p) => guide.productIds.includes(p.id))) ||
+    catalog.products[0] ||
+    null;
+
+  return {
+    guide,
+    planLimits,
+    aiImportsUsed: settings.aiImportsUsed,
+    storefrontHost: shopContext.storefrontUrl.replace(/^https?:\/\//, ""),
+    previewProduct: matchedProduct || {
+      title: "Sample Product",
+      handle: "sample-product",
+      priceFormatted: "$48.00",
+      imageUrl: null,
+      imageAlt: "Product",
+    },
+  };
+};
+
+export const action = async ({ request }) => {
+  const { admin, session } = await authenticate.admin(request);
+  const formData = await request.formData();
+  const intent = String(formData.get("intent") || "save-chart");
+
+  if (intent === "extract-image") {
+    const imageDataUrl = String(formData.get("imageDataUrl") || "");
+    const extracted = await extractChartFromImage(imageDataUrl);
+    return {
+      ok: true,
+      extracted,
+    };
+  }
+
+  if (intent === "upload-diagram") {
+    const filename = String(formData.get("filename") || "diagram.png");
+    const mimeType = String(formData.get("mimeType") || "image/png");
+    const base64Data = String(formData.get("base64Data") || "");
+    if (!base64Data) {
+      return { ok: false, error: "Empty image upload." };
+    }
+    const cdnUrl = await uploadImageToShopifyFiles(admin, {
+      filename,
+      mimeType,
+      base64Data,
+    });
+    if (!cdnUrl) {
+      return {
+        ok: true,
+        diagramUrl: `data:${mimeType};base64,${base64Data}`,
+        warning: "Saved inline image (Shopify Files upload unavailable).",
+      };
+    }
+    return { ok: true, diagramUrl: cdnUrl };
+  }
+
+  if (intent === "record-image-import") {
+    const settings = await getOrCreateShopSettings(session.shop);
+    const planLimits = PLAN_CONFIG[settings.plan] || PLAN_CONFIG.free;
+    if (settings.aiImportsUsed >= planLimits.maxAiImports) {
+      return {
+        ok: false,
+        error: "You have used all AI image imports on your current plan.",
+        aiImportsUsed: settings.aiImportsUsed,
+      };
+    }
+    const updated = await updateShopSettings(session.shop, {
+      aiImportsUsed: settings.aiImportsUsed + 1,
+    });
+    return {
+      ok: true,
+      imported: true,
+      aiImportsUsed: updated.aiImportsUsed,
+    };
+  }
+
+  const guideId = String(formData.get("guideId") || "");
+  const templateId = String(formData.get("templateId") || "apparel");
+  const templateObj =
+    TEMPLATES.find((t) => t.id === templateId) || TEMPLATES[0];
+
+  const measurements = safeJsonParse(
+    String(formData.get("measurements") || "[]"),
+    templateObj.measurements,
+  );
+  const intlSystems = safeJsonParse(
+    String(formData.get("intlSystems") || "[]"),
+    ["US", "UK"],
+  );
+  const rows = safeJsonParse(
+    String(formData.get("rows") || "[]"),
+    templateObj.rows,
+  );
+  const unit = String(formData.get("unit") || "cm") === "inches" ? "inches" : "cm";
+  const imageUrl = String(formData.get("imageUrl") || "") || null;
+  const imagePlacement = String(
+    formData.get("imagePlacement") || "How to measure tab",
+  );
+  const imageCaption = String(formData.get("imageCaption") || "");
+
+  if (guideId) {
+    await prisma.sizeGuide.updateMany({
+      where: { id: guideId, shop: session.shop },
+      data: {
+        templateId,
+        title: templateObj.title,
+        unit,
+        measurementsJson: JSON.stringify(measurements),
+        intlSystemsJson: JSON.stringify(intlSystems),
+        rowsJson: JSON.stringify(rows),
+        imageUrl,
+        imagePlacement,
+        imageCaption,
+      },
+    });
+  }
+
+  return redirect(`/app/display?guideId=${guideId}`);
 };
 
 function convertNumericString(raw, toUnit) {
   const factor = toUnit === "inches" ? 1 / 2.54 : 2.54;
-  return raw.replace(/\d+(\.\d+)?/g, (match) => {
+  return String(raw || "").replace(/\d+(\.\d+)?/g, (match) => {
     const num = Number.parseFloat(match);
     if (Number.isNaN(num)) return match;
     const converted = num * factor;
@@ -299,6 +203,35 @@ function convertNumericString(raw, toUnit) {
       ? converted.toFixed(1).replace(/\.0$/, "")
       : String(Math.round(converted));
   });
+}
+
+function parseCsvText(text) {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return null;
+  const splitRow = (line) =>
+    line.split(",").map((cell) => cell.trim().replace(/^"|"$/g, ""));
+  const headers = splitRow(lines[0]);
+  if (headers.length < 2) return null;
+
+  const measureHeaders = headers.slice(1);
+  const parsedRows = lines.slice(1).map((line, idx) => {
+    const cells = splitRow(line);
+    const values = {};
+    measureHeaders.forEach((h, i) => {
+      values[h] = cells[i + 1] || "";
+    });
+    return {
+      id: `csv-${idx}-${Date.now()}`,
+      size: cells[0] || `Size ${idx + 1}`,
+      intl: { US: "-", UK: "-", EU: "-", IN: "-", JP: "-", AU: "-" },
+      values,
+    };
+  });
+
+  return { measurements: measureHeaders, rows: parsedRows };
 }
 
 function renderTemplateIcon(templateId) {
@@ -525,33 +458,86 @@ function SizeTagIcon() {
 }
 
 export default function BuildChartPage() {
+  const loaderData = useLoaderData();
   const navigate = useNavigate();
+  const fetcher = useFetcher();
+  const importFetcher = useFetcher();
+  const diagramFetcher = useFetcher();
   const shopify = useAppBridge();
+
   const imageInputRef = useRef(null);
+  const csvInputRef = useRef(null);
+  const diagramUploadRef = useRef(null);
 
-  const [selectedTemplateId, setSelectedTemplateId] = useState("apparel");
-  const [measurements, setMeasurements] = useState(TEMPLATES[0].measurements);
-  const [rows, setRows] = useState(TEMPLATES[0].rows);
-  const [unit, setUnit] = useState("cm");
+  const guide = loaderData.guide;
+  const planLimits = loaderData.planLimits;
 
-  const [activeCountries, setActiveCountries] = useState(["US", "UK"]);
+  const [aiImportsUsed, setAiImportsUsed] = useState(loaderData.aiImportsUsed);
+  const [selectedTemplateId, setSelectedTemplateId] = useState(
+    guide.templateId || "apparel",
+  );
+  const [measurements, setMeasurements] = useState(guide.measurements);
+  const [rows, setRows] = useState(guide.rows);
+  const [unit, setUnit] = useState(guide.unit || "cm");
+
+  const [activeCountries, setActiveCountries] = useState(
+    guide.intlSystems || ["US", "UK"],
+  );
   const [countrySearch, setCountrySearch] = useState("");
   const [isIntlOpen, setIsIntlOpen] = useState(true);
   const [isImagesOpen, setIsImagesOpen] = useState(true);
-  const [imagePlacement, setImagePlacement] = useState("How to measure tab");
-  const [imageCaption, setImageCaption] = useState("");
+  const [imageUrl, setImageUrl] = useState(guide.imageUrl || "");
+  const [imagePlacement, setImagePlacement] = useState(
+    guide.imagePlacement || "How to measure tab",
+  );
+  const [imageCaption, setImageCaption] = useState(guide.imageCaption || "");
 
   const [previewDevice, setPreviewDevice] = useState("desktop");
   const [previewTab, setPreviewTab] = useState("chart");
 
   // Modal state for "Build chart from an image"
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
+  const [importColumns, setImportColumns] = useState(
+    INITIAL_IMAGE_IMPORT_COLUMNS,
+  );
+  const [importUnit, setImportUnit] = useState("cm");
   const [importRows, setImportRows] = useState(INITIAL_IMAGE_IMPORT_ROWS);
   const [importedFileMeta, setImportedFileMeta] = useState({
     name: "size-chart-tees.jpg",
     sizeLabel: "1.2 MB",
     previewUrl: null,
   });
+
+  useEffect(() => {
+    if (importFetcher.data?.aiImportsUsed != null) {
+      setAiImportsUsed(importFetcher.data.aiImportsUsed);
+    }
+    if (importFetcher.data?.extracted) {
+      const ext = importFetcher.data.extracted;
+      setImportColumns(ext.columns);
+      setImportUnit(ext.unit || "cm");
+      setImportRows(ext.rows);
+      shopify?.toast?.show(
+        ext.usedFallback
+          ? "Loaded sample table (set GEMINI_API_KEY or OPENAI_API_KEY for live image OCR)"
+          : "Chart extracted from uploaded image",
+      );
+    }
+    if (importFetcher.data?.error) {
+      shopify?.toast?.show(importFetcher.data.error);
+    }
+  }, [importFetcher.data, shopify]);
+
+  useEffect(() => {
+    if (diagramFetcher.data?.diagramUrl) {
+      setImageUrl(diagramFetcher.data.diagramUrl);
+      shopify?.toast?.show(
+        diagramFetcher.data.warning || "Uploaded diagram to Shopify Files",
+      );
+    } else if (diagramFetcher.data?.error) {
+      shopify?.toast?.show(diagramFetcher.data.error);
+    }
+  }, [diagramFetcher.data, shopify]);
 
   useEffect(() => {
     if (!isImageModalOpen) return undefined;
@@ -617,8 +603,10 @@ export default function BuildChartPage() {
   };
 
   const handleAddSize = () => {
-    if (rows.length >= 5) {
-      shopify?.toast?.show("Upgrade to add more than 5 sizes");
+    if (rows.length >= planLimits.maxSizes) {
+      shopify?.toast?.show(
+        `Upgrade from ${planLimits.name} to add more than ${planLimits.maxSizes} sizes`,
+      );
       return;
     }
     const nextValues = {};
@@ -630,7 +618,7 @@ export default function BuildChartPage() {
       {
         id: `size-${Date.now()}`,
         size: `Size ${prev.length + 1}`,
-        intl: { US: "-", UK: "-", EU: "-", IN: "-", JP: "-" },
+        intl: { US: "-", UK: "-", EU: "-", IN: "-", JP: "-", AU: "-" },
         values: nextValues,
       },
     ]);
@@ -657,18 +645,61 @@ export default function BuildChartPage() {
       if (prev.includes(code)) {
         return prev.filter((item) => item !== code);
       }
-      if (prev.length >= 2) {
-        shopify?.toast?.show("Free plan supports up to 2 international systems");
+      if (prev.length >= planLimits.maxIntlSystems) {
+        shopify?.toast?.show(
+          `${planLimits.name} plan supports up to ${planLimits.maxIntlSystems} international systems`,
+        );
         return prev;
       }
       return [...prev, code];
     });
   };
 
+  const handleCsvFileUpload = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const parsed = parseCsvText(String(reader.result || ""));
+      if (!parsed) {
+        shopify?.toast?.show("Could not parse CSV. Ensure header + data rows.");
+        return;
+      }
+      setMeasurements(parsed.measurements);
+      setRows(parsed.rows.slice(0, planLimits.maxSizes));
+      shopify?.toast?.show(`Imported ${parsed.rows.length} rows from ${file.name}`);
+    };
+    reader.readAsText(file);
+  };
+
+  const handleDiagramUpload = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        const base64Data = reader.result.split(",")[1] || "";
+        diagramFetcher.submit(
+          {
+            intent: "upload-diagram",
+            filename: file.name,
+            mimeType: file.type || "image/png",
+            base64Data,
+          },
+          { method: "POST" },
+        );
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const openImageModal = () => {
+    setImportColumns(INITIAL_IMAGE_IMPORT_COLUMNS);
+    setImportUnit("cm");
     setImportRows(
       INITIAL_IMAGE_IMPORT_ROWS.map((row) => ({
         ...row,
+        values: { ...row.values },
         uncertain: { ...row.uncertain },
       })),
     );
@@ -677,15 +708,17 @@ export default function BuildChartPage() {
 
   const handleImportCellChange = (rowId, field, value) => {
     setImportRows((prev) =>
-      prev.map((row) =>
-        row.id === rowId
-          ? {
-              ...row,
-              [field]: value,
-              uncertain: { ...row.uncertain, [field]: false },
-            }
-          : row,
-      ),
+      prev.map((row) => {
+        if (row.id !== rowId) return row;
+        if (field === "size") {
+          return { ...row, size: value };
+        }
+        return {
+          ...row,
+          values: { ...row.values, [field]: value },
+          uncertain: { ...row.uncertain, [field]: false },
+        };
+      }),
     );
   };
 
@@ -699,13 +732,36 @@ export default function BuildChartPage() {
       sizeLabel: `${sizeInMb === "0.0" ? "0.1" : sizeInMb} MB`,
       previewUrl: objectUrl,
     });
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        importFetcher.submit(
+          {
+            intent: "extract-image",
+            imageDataUrl: reader.result,
+          },
+          { method: "POST" },
+        );
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleUseImportedChart = () => {
-    setMeasurements(["Chest", "Waist", "Length"]);
-    setUnit("cm");
+    if (aiImportsUsed >= planLimits.maxAiImports) {
+      shopify?.toast?.show("AI image import limit reached. Upgrade on Plans.");
+      return;
+    }
+
+    importFetcher.submit(
+      { intent: "record-image-import" },
+      { method: "POST" },
+    );
+
+    setMeasurements([...importColumns]);
+    setUnit(importUnit === "inches" ? "inches" : "cm");
     setRows(
-      importRows.map((row, idx) => ({
+      importRows.slice(0, planLimits.maxSizes).map((row, idx) => ({
         id: `imported-${idx}`,
         size: row.size,
         intl: {
@@ -714,12 +770,9 @@ export default function BuildChartPage() {
           EU: String(36 + idx * 2),
           IN: String(36 + idx * 2),
           JP: String(7 + idx * 2),
+          AU: String((idx + 4) * 2),
         },
-        values: {
-          Chest: row.chest,
-          Waist: row.waist,
-          Length: row.length,
-        },
+        values: { ...row.values },
       })),
     );
     setIsImageModalOpen(false);
@@ -727,8 +780,25 @@ export default function BuildChartPage() {
   };
 
   const handleContinue = () => {
-    navigate("/app/display");
+    fetcher.submit(
+      {
+        intent: "save-chart",
+        guideId: guide.id,
+        templateId: selectedTemplateId,
+        unit,
+        measurements: JSON.stringify(measurements),
+        intlSystems: JSON.stringify(activeCountries),
+        rows: JSON.stringify(rows),
+        imageUrl,
+        imagePlacement,
+        imageCaption,
+      },
+      { method: "POST" },
+    );
   };
+
+  const importsLeft = Math.max(0, planLimits.maxAiImports - aiImportsUsed);
+  const isSaving = fetcher.state !== "idle";
 
   return (
     <div className={styles.page}>
@@ -818,12 +888,17 @@ export default function BuildChartPage() {
                 <UploadIcon />
                 <span>Upload image</span>
               </button>
+              <input
+                ref={csvInputRef}
+                type="file"
+                accept=".csv,text/csv"
+                style={{ display: "none" }}
+                onChange={handleCsvFileUpload}
+              />
               <button
                 type="button"
                 className={styles.importButton}
-                onClick={() =>
-                  shopify?.toast?.show("CSV import ready — choose a .csv file")
-                }
+                onClick={() => csvInputRef.current?.click()}
               >
                 <CsvIcon />
                 <span>Import CSV</span>
@@ -889,7 +964,9 @@ export default function BuildChartPage() {
                 + Add measurement
               </button>
               <span className={styles.sizeCountLabel}>
-                {rows.length} of 5 sizes
+                {rows.length} of{" "}
+                {planLimits.maxSizes > 50 ? "unlimited" : planLimits.maxSizes}{" "}
+                sizes
               </span>
             </div>
 
@@ -1004,18 +1081,20 @@ export default function BuildChartPage() {
               </table>
             </div>
 
-            <div className={styles.upgradeStrip}>
-              <span>
-                Need XXL, 3XL or more sizes? Upgrade to add unlimited sizes.
-              </span>
-              <button
-                type="button"
-                className={styles.seePlansLink}
-                onClick={() => shopify?.toast?.show("Plans preview")}
-              >
-                See plans
-              </button>
-            </div>
+            {planLimits.maxSizes <= 5 && (
+              <div className={styles.upgradeStrip}>
+                <span>
+                  Need XXL, 3XL or more sizes? Upgrade to add unlimited sizes.
+                </span>
+                <button
+                  type="button"
+                  className={styles.seePlansLink}
+                  onClick={() => navigate("/app/plans")}
+                >
+                  See plans
+                </button>
+              </div>
+            )}
           </div>
 
           <p className={styles.tableHint}>
@@ -1049,7 +1128,11 @@ export default function BuildChartPage() {
                     for you and stay editable.
                   </span>
                   <span className={styles.usedBadge}>
-                    {activeCountries.length} of 2 used
+                    {activeCountries.length} of{" "}
+                    {planLimits.maxIntlSystems > 50
+                      ? "unlimited"
+                      : planLimits.maxIntlSystems}{" "}
+                    used
                   </span>
                 </div>
 
@@ -1090,19 +1173,21 @@ export default function BuildChartPage() {
                   })}
                 </div>
 
-                <div className={styles.innerUpgradeBanner}>
-                  <span>
-                    Want to show more than 2 size systems? Upgrade to add as
-                    many as you need.
-                  </span>
-                  <button
-                    type="button"
-                    className={styles.seePlansLink}
-                    onClick={() => shopify?.toast?.show("Plans preview")}
-                  >
-                    See plans
-                  </button>
-                </div>
+                {planLimits.maxIntlSystems <= 2 && (
+                  <div className={styles.innerUpgradeBanner}>
+                    <span>
+                      Want to show more than 2 size systems? Upgrade to add as
+                      many as you need.
+                    </span>
+                    <button
+                      type="button"
+                      className={styles.seePlansLink}
+                      onClick={() => navigate("/app/plans")}
+                    >
+                      See plans
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1132,7 +1217,19 @@ export default function BuildChartPage() {
                 <div className={styles.imageOptionsRow}>
                   <div className={styles.imageSelectedTile}>
                     <div className={styles.imageSelectedPreview}>
-                      {renderTemplateIcon("apparel")}
+                      {imageUrl ? (
+                        <img
+                          src={imageUrl}
+                          alt="Measurement guide"
+                          style={{
+                            width: "100%",
+                            height: "100%",
+                            objectFit: "cover",
+                          }}
+                        />
+                      ) : (
+                        renderTemplateIcon(selectedTemplateId)
+                      )}
                     </div>
                     <div className={styles.imageSelectedCaption}>
                       How to measure
@@ -1142,20 +1239,26 @@ export default function BuildChartPage() {
                   <button
                     type="button"
                     className={styles.imageDashedTile}
-                    onClick={() =>
-                      shopify?.toast?.show("Diagram library selected")
-                    }
+                    onClick={() => {
+                      setImageUrl("");
+                      shopify?.toast?.show("Using built-in measurement diagram");
+                    }}
                   >
                     <GalleryIcon />
                     <span>Add from library</span>
                   </button>
 
+                  <input
+                    ref={diagramUploadRef}
+                    type="file"
+                    accept="image/*"
+                    style={{ display: "none" }}
+                    onChange={handleDiagramUpload}
+                  />
                   <button
                     type="button"
                     className={styles.imageDashedTile}
-                    onClick={() =>
-                      shopify?.toast?.show("Upload custom measurement diagram")
-                    }
+                    onClick={() => diagramUploadRef.current?.click()}
                   >
                     <UploadIcon />
                     <span>Upload your own</span>
@@ -1210,7 +1313,9 @@ export default function BuildChartPage() {
             <button
               type="button"
               className={styles.backButton}
-              onClick={() => navigate("/app/choose-products")}
+              onClick={() =>
+                navigate(`/app/choose-products?guideId=${guide.id}`)
+              }
             >
               Back
             </button>
@@ -1219,9 +1324,10 @@ export default function BuildChartPage() {
               <button
                 type="button"
                 className={styles.continueButton}
+                disabled={isSaving}
                 onClick={handleContinue}
               >
-                Continue
+                {isSaving ? "Saving..." : "Continue"}
               </button>
             </div>
           </div>
@@ -1264,17 +1370,30 @@ export default function BuildChartPage() {
                 <span className={styles.browserDot} />
               </div>
               <div className={styles.urlBar}>
-                yourstore.com/products/heavy-boxy-tee
+                {loaderData.storefrontHost}/products/
+                {loaderData.previewProduct.handle}
               </div>
             </div>
 
             <div className={styles.productHeaderRow}>
               <div className={styles.previewThumb}>
-                {renderTemplateIcon("apparel")}
+                {loaderData.previewProduct.imageUrl ? (
+                  <img
+                    src={loaderData.previewProduct.imageUrl}
+                    alt={loaderData.previewProduct.imageAlt}
+                    className={styles.previewThumbImage}
+                  />
+                ) : (
+                  renderTemplateIcon(selectedTemplateId)
+                )}
               </div>
               <div>
-                <p className={styles.previewProductName}>Heavyweight Boxy Tee</p>
-                <p className={styles.previewProductPrice}>$48.00</p>
+                <p className={styles.previewProductName}>
+                  {loaderData.previewProduct.title}
+                </p>
+                <p className={styles.previewProductPrice}>
+                  {loaderData.previewProduct.priceFormatted}
+                </p>
                 <div className={styles.swatches} aria-hidden="true">
                   <span
                     className={styles.swatch}
@@ -1398,9 +1517,22 @@ export default function BuildChartPage() {
 
               {previewTab === "measure" && (
                 <div className={styles.previewHowToBox}>
-                  <p style={{ margin: 0, fontWeight: 600, color: "#141414" }}>
-                    How to measure diagram
-                  </p>
+                  {imageUrl ? (
+                    <img
+                      src={imageUrl}
+                      alt="How to measure"
+                      style={{
+                        maxWidth: "100%",
+                        maxHeight: 130,
+                        borderRadius: 6,
+                        marginBottom: 8,
+                      }}
+                    />
+                  ) : (
+                    <p style={{ margin: 0, fontWeight: 600, color: "#141414" }}>
+                      How to measure diagram
+                    </p>
+                  )}
                   <p style={{ margin: "6px 0 0" }}>
                     {imageCaption || "Model is 170 cm and wears S"}
                   </p>
@@ -1460,7 +1592,7 @@ export default function BuildChartPage() {
                   about.
                 </p>
                 <span className={styles.importsLeftPill}>
-                  1 of 2 free imports left
+                  {importsLeft} of {planLimits.maxAiImports} free imports left
                 </span>
               </div>
 
@@ -1512,9 +1644,9 @@ export default function BuildChartPage() {
                       <thead>
                         <tr>
                           <th>Size</th>
-                          <th>Chest</th>
-                          <th>Waist</th>
-                          <th>Length</th>
+                          {importColumns.map((col) => (
+                            <th key={col}>{col}</th>
+                          ))}
                         </tr>
                       </thead>
                       <tbody>
@@ -1535,69 +1667,30 @@ export default function BuildChartPage() {
                                 }
                               />
                             </td>
-                            <td
-                              className={
-                                row.uncertain.chest
-                                  ? styles.parsedCellUncertain
-                                  : ""
-                              }
-                            >
-                              <input
-                                type="text"
-                                aria-label={`Imported ${row.size} chest`}
-                                className={styles.parsedCellInput}
-                                value={row.chest}
-                                onChange={(event) =>
-                                  handleImportCellChange(
-                                    row.id,
-                                    "chest",
-                                    event.target.value,
-                                  )
+                            {importColumns.map((col) => (
+                              <td
+                                key={col}
+                                className={
+                                  row.uncertain?.[col]
+                                    ? styles.parsedCellUncertain
+                                    : ""
                                 }
-                              />
-                            </td>
-                            <td
-                              className={
-                                row.uncertain.waist
-                                  ? styles.parsedCellUncertain
-                                  : ""
-                              }
-                            >
-                              <input
-                                type="text"
-                                aria-label={`Imported ${row.size} waist`}
-                                className={styles.parsedCellInput}
-                                value={row.waist}
-                                onChange={(event) =>
-                                  handleImportCellChange(
-                                    row.id,
-                                    "waist",
-                                    event.target.value,
-                                  )
-                                }
-                              />
-                            </td>
-                            <td
-                              className={
-                                row.uncertain.length
-                                  ? styles.parsedCellUncertain
-                                  : ""
-                              }
-                            >
-                              <input
-                                type="text"
-                                aria-label={`Imported ${row.size} length`}
-                                className={styles.parsedCellInput}
-                                value={row.length}
-                                onChange={(event) =>
-                                  handleImportCellChange(
-                                    row.id,
-                                    "length",
-                                    event.target.value,
-                                  )
-                                }
-                              />
-                            </td>
+                              >
+                                <input
+                                  type="text"
+                                  aria-label={`Imported ${row.size} ${col}`}
+                                  className={styles.parsedCellInput}
+                                  value={row.values?.[col] ?? ""}
+                                  onChange={(event) =>
+                                    handleImportCellChange(
+                                      row.id,
+                                      col,
+                                      event.target.value,
+                                    )
+                                  }
+                                />
+                              </td>
+                            ))}
                           </tr>
                         ))}
                       </tbody>
@@ -1605,7 +1698,9 @@ export default function BuildChartPage() {
                   </div>
 
                   <p className={styles.parsedTableHint}>
-                    Click any cell to fix it. Units detected: cm
+                    {importFetcher.state !== "idle"
+                      ? "Extracting table from image..."
+                      : `Click any cell to fix it. Units detected: ${importUnit === "inches" ? "in" : "cm"}`}
                   </p>
                 </div>
               </div>

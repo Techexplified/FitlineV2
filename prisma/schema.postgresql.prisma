@@ -1,0 +1,105 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Session {
+  id                  String    @id
+  shop                String
+  state               String
+  isOnline            Boolean   @default(false)
+  scope               String?
+  expires             DateTime?
+  accessToken         String
+  userId              BigInt?
+  firstName           String?
+  lastName            String?
+  email               String?
+  accountOwner        Boolean   @default(false)
+  locale              String?
+  collaborator        Boolean?  @default(false)
+  emailVerified       Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+model ShopSettings {
+  id                  String   @id @default(cuid())
+  shop                String   @unique
+  storeCountry        String   @default("India")
+  defaultUnit         String   @default("cm")
+  defaultSizeStandard String   @default("IN")
+  plan                String   @default("free")
+  billingCycle        String   @default("monthly")
+  subscriptionId      String?
+  aiImportsUsed       Int      @default(0)
+  aiRecosUsed         Int      @default(0)
+  aiRecosResetAt      DateTime @default(now())
+  themeEmbedEnabled   Boolean  @default(false)
+  reviewDismissed     Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model SizeGuide {
+  id                    String   @id @default(cuid())
+  shop                  String
+  title                 String   @default("Apparel")
+  templateId            String   @default("apparel")
+  status                String   @default("draft")
+  selectionMode         String   @default("all")
+  productIdsJson        String   @default("[]")
+  unit                  String   @default("cm")
+  measurementsJson      String   @default("[\"Chest\",\"Waist\",\"Length\"]")
+  intlSystemsJson       String   @default("[\"US\",\"UK\"]")
+  rowsJson              String   @default("[]")
+  imageUrl              String?
+  imagePlacement        String   @default("How to measure tab")
+  imageCaption          String   @default("")
+  placement             String   @default("popup")
+  buttonLabel           String   @default("Size guide")
+  primaryColor          String   @default("#2563EB")
+  textColor             String   @default("#1E3A5F")
+  fontFamily            String   @default("inherit")
+  tableStyle            String   @default("plain")
+  corners               String   @default("soft")
+  removeBranding        Boolean  @default(false)
+  customCss             String   @default("")
+  autoCountryUnits      Boolean  @default(true)
+  autoTranslate         Boolean  @default(true)
+  fitEnabled            Boolean  @default(true)
+  measurementsEnabled   Boolean  @default(true)
+  askMeasurementsJson   String   @default("[\"Chest\",\"Waist\"]")
+  quickFitEnabled       Boolean  @default(true)
+  quickFitQuestionsJson String   @default("[\"Age\",\"Body shape\",\"Fit preference\"]")
+  brandCompareEnabled   Boolean  @default(true)
+  brandsJson            String   @default("[]")
+  rememberEnabled       Boolean  @default(true)
+  rememberDays          Int      @default(90)
+  saveToAccount         Boolean  @default(true)
+  saveTickedDefault     Boolean  @default(false)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([shop])
+  @@index([shop, status])
+}
+
+model AnalyticsEvent {
+  id              String   @id @default(cuid())
+  shop            String
+  guideId         String?
+  productId       String?
+  visitorId       String
+  eventType       String
+  method          String?
+  recommendedSize String?
+  createdAt       DateTime @default(now())
+
+  @@index([shop, createdAt])
+  @@index([shop, eventType, createdAt])
+}

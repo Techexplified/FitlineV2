@@ -1,0 +1,19 @@
+{% if template.name == 'product' and product %}
+  <link rel="stylesheet" href="{{ 'fitline-widget.css' | asset_url }}">
+  <div
+    id="fitline-app-root"
+    data-product-id="{{ product.id }}"
+    data-product-title="{{ product.title | escape }}"
+    data-shop="{{ shop.permanent_domain }}"
+    data-country="{{ localization.country.iso_code }}"
+  ></div>
+  <script src="{{ 'fitline-widget.js' | asset_url }}" defer></script>
+{% endif %}
+
+{% schema %}
+{
+  "name": "Fitline size guide",
+  "target": "body",
+  "settings": []
+}
+{% endschema %}
