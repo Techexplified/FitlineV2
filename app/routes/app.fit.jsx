@@ -350,6 +350,7 @@ export default function FitPage() {
   // Live preview controls
   const [previewDevice, setPreviewDevice] = useState("desktop");
   const [previewReturningShopper, setPreviewReturningShopper] = useState(false);
+  const [previewPopupTab, setPreviewPopupTab] = useState(null);
 
   const selectedBrands = useMemo(
     () => brands.filter((brand) => brand.selected),
@@ -1329,13 +1330,26 @@ export default function FitPage() {
                   <button
                     type="button"
                     className={styles.sizeGuideOutlineButton}
+                    onClick={() =>
+                      setPreviewPopupTab((prev) =>
+                        prev === "chart" ? null : "chart",
+                      )
+                    }
                   >
                     <SizeTagIcon />
                     <span>{guide.buttonLabel || "Size guide"}</span>
                   </button>
 
                   {isFitEnabled && (
-                    <button type="button" className={styles.findMySizeButton}>
+                    <button
+                      type="button"
+                      className={styles.findMySizeButton}
+                      onClick={() =>
+                        setPreviewPopupTab((prev) =>
+                          prev === "fit" ? null : "fit",
+                        )
+                      }
+                    >
                       Find my size
                     </button>
                   )}
@@ -1348,6 +1362,153 @@ export default function FitPage() {
                 </div>
               </div>
             </div>
+
+            {previewPopupTab && (
+              <div
+                style={{
+                  marginTop: 12,
+                  border: "1px solid #e2e4e8",
+                  borderRadius: 10,
+                  padding: 12,
+                  backgroundColor: "#ffffff",
+                  fontFamily: guide.fontFamily || "inherit",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    marginBottom: 8,
+                  }}
+                >
+                  <strong style={{ fontSize: 12, color: "#141414" }}>
+                    {previewPopupTab === "chart"
+                      ? guide.buttonLabel || "Size guide"
+                      : "Find my size"}
+                  </strong>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewPopupTab(null)}
+                    aria-label="Close preview"
+                    style={{
+                      background: "none",
+                      border: "none",
+                      fontSize: 15,
+                      color: "#6d7175",
+                      cursor: "pointer",
+                      padding: 0,
+                      lineHeight: 1,
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+
+                {previewPopupTab === "chart" ? (
+                  <div style={{ overflowX: "auto" }}>
+                    <table
+                      style={{
+                        width: "100%",
+                        borderCollapse: "collapse",
+                        fontSize: 11,
+                      }}
+                    >
+                      <thead>
+                        <tr>
+                          <th
+                            style={{
+                              textAlign: "left",
+                              padding: "4px 6px",
+                              borderBottom: "1px solid #eceef1",
+                              color: "#6d7175",
+                            }}
+                          >
+                            Size
+                          </th>
+                          {chartMeasurements.slice(0, 3).map((col) => (
+                            <th
+                              key={col}
+                              style={{
+                                textAlign: "left",
+                                padding: "4px 6px",
+                                borderBottom: "1px solid #eceef1",
+                                color: "#6d7175",
+                              }}
+                            >
+                              {col} ({unitSuffix})
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(guide.rows || []).slice(0, 5).map((row) => (
+                          <tr key={row.id}>
+                            <td
+                              style={{
+                                padding: "4px 6px",
+                                borderBottom: "1px solid #f3f4f6",
+                                fontWeight: 600,
+                              }}
+                            >
+                              {row.size}
+                            </td>
+                            {chartMeasurements.slice(0, 3).map((col) => (
+                              <td
+                                key={col}
+                                style={{
+                                  padding: "4px 6px",
+                                  borderBottom: "1px solid #f3f4f6",
+                                }}
+                              >
+                                {row.values?.[col] ?? "-"}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 12, color: "#141414" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        padding: "8px 10px",
+                        borderRadius: 8,
+                        backgroundColor: "#f8f9fa",
+                      }}
+                    >
+                      <span
+                        style={{
+                          minWidth: 28,
+                          height: 28,
+                          borderRadius: 6,
+                          backgroundColor: guide.primaryColor || "#2563EB",
+                          color: "#ffffff",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          fontWeight: 700,
+                        }}
+                      >
+                        {recommendation.size}
+                      </span>
+                      <div>
+                        <div style={{ fontWeight: 600 }}>
+                          Recommended size: {recommendation.size}
+                        </div>
+                        <div style={{ fontSize: 11, color: "#6d7175" }}>
+                          {recommendation.note}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <p className={styles.previewFootnote}>
