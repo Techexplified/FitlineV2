@@ -166,8 +166,15 @@ export const action = async ({ request }) => {
     return { ok: true, planId: "free", message: "Switched to Free plan" };
   }
 
-  // eslint-disable-next-line no-undef
-  const returnUrl = `${process.env.SHOPIFY_APP_URL || new URL(request.url).origin}/app/plans`;
+  const appBaseUrl =
+    // eslint-disable-next-line no-undef
+    process.env.SHOPIFY_APP_URL ||
+    // eslint-disable-next-line no-undef
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? // eslint-disable-next-line no-undef
+        `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : new URL(request.url).origin);
+  const returnUrl = `${appBaseUrl}/app/plans`;
 
   try {
     const { confirmationUrl, subscription } = await createShopifySubscription(
@@ -288,6 +295,23 @@ export default function PlansPage() {
             </button>
           </div>
         </header>
+
+        {fetcher.data?.error && (
+          <div
+            role="alert"
+            style={{
+              marginTop: 16,
+              padding: "10px 14px",
+              borderRadius: 8,
+              border: "1px solid #fecaca",
+              backgroundColor: "#fef2f2",
+              color: "#b91c1c",
+              fontSize: 13,
+            }}
+          >
+            {fetcher.data.error}
+          </div>
+        )}
 
         <section className={styles.plansGrid} aria-label="Subscription plans">
           {PLANS.map((plan) => {

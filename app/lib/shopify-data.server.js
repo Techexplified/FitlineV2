@@ -278,7 +278,28 @@ export async function createShopifySubscription(
     ? Number((monthlyPrice * 12).toFixed(2))
     : monthlyPrice;
 
+  let isPartnerDevStore = false;
+  try {
+    const shopPlanRes = await admin.graphql(
+      `#graphql
+      query FitlineShopBillingPlan {
+        shop {
+          plan {
+            partnerDevelopment
+          }
+        }
+      }`,
+    );
+    const shopPlanJson = await shopPlanRes.json();
+    isPartnerDevStore = Boolean(
+      shopPlanJson?.data?.shop?.plan?.partnerDevelopment,
+    );
+  } catch {
+    isPartnerDevStore = false;
+  }
+
   const isTestBilling =
+    isPartnerDevStore ||
     process.env.SHOPIFY_BILLING_TEST === "true" ||
     process.env.NODE_ENV !== "production";
 
