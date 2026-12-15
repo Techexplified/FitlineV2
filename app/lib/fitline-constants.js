@@ -465,3 +465,39 @@ export function safeJsonParse(raw, fallback) {
     return fallback;
   }
 }
+
+export function parseCellMidpoint(raw) {
+  const nums = String(raw || "")
+    .match(/\d+(\.\d+)?/g)
+    ?.map((n) => Number.parseFloat(n))
+    .filter((n) => !Number.isNaN(n));
+  if (!nums || nums.length === 0) return null;
+  if (nums.length === 1) return nums[0];
+  return (nums[0] + nums[1]) / 2;
+}
+
+export function recommendRowByMeasurements(rows, cols, inputValues, transformCell) {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  let bestRow = null;
+  let bestDist = Infinity;
+
+  for (const row of rows) {
+    let dist = 0;
+    let count = 0;
+    for (const col of cols) {
+      const val = Number.parseFloat(inputValues?.[col]);
+      const rawCell = row.values?.[col] || "";
+      const cell = transformCell ? transformCell(rawCell) : rawCell;
+      const mid = parseCellMidpoint(cell);
+      if (!Number.isNaN(val) && val > 0 && mid != null) {
+        dist += Math.abs(val - mid);
+        count += 1;
+      }
+    }
+    if (count > 0 && dist < bestDist) {
+      bestDist = dist;
+      bestRow = row;
+    }
+  }
+  return bestRow?.size || null;
+}

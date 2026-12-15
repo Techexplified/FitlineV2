@@ -9,6 +9,7 @@ import {
   getDefaultDiagramUrl,
   INTERNATIONAL_COUNTRIES,
   PLAN_CONFIG,
+  recommendRowByMeasurements,
   safeJsonParse,
   TEMPLATES,
 } from "../lib/fitline-constants";
@@ -496,6 +497,8 @@ export default function BuildChartPage() {
 
   const [previewDevice, setPreviewDevice] = useState("desktop");
   const [previewTab, setPreviewTab] = useState("chart");
+  const [previewFitInputs, setPreviewFitInputs] = useState({});
+  const [previewFitResult, setPreviewFitResult] = useState("");
 
   // Modal state for "Build chart from an image" & "Diagram library"
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
@@ -1620,13 +1623,98 @@ export default function BuildChartPage() {
               )}
 
               {previewTab === "fit" && (
-                <div className={styles.previewHowToBox}>
-                  <p style={{ margin: 0, fontWeight: 600, color: "#141414" }}>
-                    Find my size calculator
-                  </p>
-                  <p style={{ margin: "6px 0 0" }}>
-                    Shoppers enter height & weight in Step 4.
-                  </p>
+                <div style={{ padding: "8px 0 4px", textAlign: "left" }}>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns:
+                        measurements.length > 1 ? "1fr 1fr" : "1fr",
+                      gap: 8,
+                    }}
+                  >
+                    {measurements.slice(0, 2).map((col) => (
+                      <label
+                        key={col}
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 4,
+                          fontSize: 11,
+                          color: "#6d7175",
+                        }}
+                      >
+                        <span>
+                          {col} ({unit === "inches" ? "in" : "cm"})
+                        </span>
+                        <input
+                          type="text"
+                          placeholder="e.g. 96"
+                          value={previewFitInputs[col] ?? ""}
+                          onChange={(event) => {
+                            const val = event.target.value;
+                            setPreviewFitInputs((prev) => ({
+                              ...prev,
+                              [col]: val,
+                            }));
+                            setPreviewFitResult("");
+                          }}
+                          style={{
+                            border: "1px solid #d4d7dc",
+                            borderRadius: 6,
+                            padding: "6px 8px",
+                            fontSize: 12,
+                            color: "#141414",
+                          }}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cols = measurements.slice(0, 2);
+                      const matched = recommendRowByMeasurements(
+                        rows,
+                        cols,
+                        previewFitInputs,
+                      );
+                      setPreviewFitResult(
+                        matched ||
+                          rows?.[Math.floor((rows.length || 1) / 2)]?.size ||
+                          "M",
+                      );
+                    }}
+                    style={{
+                      marginTop: 10,
+                      width: "100%",
+                      border: "none",
+                      borderRadius: 7,
+                      backgroundColor: "#141414",
+                      color: "#ffffff",
+                      padding: "8px 12px",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    Recommend my size
+                  </button>
+                  {previewFitResult && (
+                    <div
+                      style={{
+                        marginTop: 10,
+                        padding: "8px 10px",
+                        borderRadius: 8,
+                        border: "1px solid #e2e4e8",
+                        backgroundColor: "#f8f9fa",
+                        fontSize: 12,
+                        color: "#141414",
+                      }}
+                    >
+                      Recommended size: <strong>{previewFitResult}</strong>
+                    </div>
+                  )}
                 </div>
               )}
 

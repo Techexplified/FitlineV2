@@ -3,7 +3,11 @@ import { redirect, useFetcher, useLoaderData, useNavigate } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 import { authenticate } from "../shopify.server";
-import { getDefaultDiagramUrl, PLAN_CONFIG } from "../lib/fitline-constants";
+import {
+  getDefaultDiagramUrl,
+  PLAN_CONFIG,
+  recommendRowByMeasurements,
+} from "../lib/fitline-constants";
 import {
   getShopContext,
   getStoreLocales,
@@ -320,6 +324,18 @@ export default function DisplayPage() {
   const [previewTab, setPreviewTab] = useState("chart");
   const baseUnit = guide.unit === "inches" ? "in" : "cm";
   const [previewUnit, setPreviewUnit] = useState(baseUnit);
+  const previewCols = useMemo(
+    () => (guide.measurements || ["Chest", "Waist"]).slice(0, 2),
+    [guide.measurements],
+  );
+  const [previewMeasureInputs, setPreviewMeasureInputs] = useState(() => {
+    const initial = {};
+    (guide.measurements || ["Chest", "Waist"]).slice(0, 2).forEach((col) => {
+      initial[col] = "";
+    });
+    return initial;
+  });
+  const [previewRecoSize, setPreviewRecoSize] = useState("");
 
   const resolvedPrimaryColor = isValidHexColor(primaryColor)
     ? primaryColor
@@ -879,6 +895,7 @@ export default function DisplayPage() {
                       backgroundColor: resolvedPrimaryColor,
                       borderRadius: buttonRadius,
                     }}
+                    onClick={() => setPreviewTab("chart")}
                   >
                     <SizeTagIcon />
                     <span>{buttonLabel || "Size guide"}</span>
@@ -948,6 +965,15 @@ export default function DisplayPage() {
 
               {previewTab === "chart" && (
                 <>
+                  {guide.imagePlacement === "Above size chart" && (
+                    <div className={styles.previewHowToBox} style={{ marginBottom: 10 }}>
+                      <img
+                        src={guide.imageUrl || getDefaultDiagramUrl(guide.templateId)}
+                        alt="How to measure"
+                        style={{ maxWidth: "100%", maxHeight: 110, borderRadius: 6 }}
+                      />
+                    </div>
+                  )}
                   <div className={styles.previewControlsRow}>
                     <div className={styles.previewUnitToggle}>
                       {["cm", "in"].map((unitOption) => {
@@ -1020,6 +1046,15 @@ export default function DisplayPage() {
                       </tbody>
                     </table>
                   </div>
+                  {guide.imagePlacement === "Below size chart" && (
+                    <div className={styles.previewHowToBox} style={{ marginTop: 10 }}>
+                      <img
+                        src={guide.imageUrl || getDefaultDiagramUrl(guide.templateId)}
+                        alt="How to measure"
+                        style={{ maxWidth: "100%", maxHeight: 110, borderRadius: 6 }}
+                      />
+                    </div>
+                  )}
                 </>
               )}
 
@@ -1040,8 +1075,105 @@ export default function DisplayPage() {
               )}
 
               {previewTab === "fit" && (
-                <div className={styles.previewHowToBox}>
-                  Find my size calculator preview
+                <div style={{ padding: "8px 0 4px", textAlign: "left" }}>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns:
+                        previewCols.length > 1 ? "1fr 1fr" : "1fr",
+                      gap: 8,
+                    }}
+                  >
+                    {previewCols.map((col) => (
+                      <label
+                        key={col}
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 4,
+                          fontSize: 11,
+                          color: "#6d7175",
+                        }}
+                      >
+                        <span>
+                          {col} ({previewUnit})
+                        </span>
+                        <input
+                          type="text"
+                          placeholder="e.g. 96"
+                          value={previewMeasureInputs[col] ?? ""}
+                          onChange={(event) => {
+                            const nextVal = event.target.value;
+                            setPreviewMeasureInputs((prev) => ({
+                              ...prev,
+                              [col]: nextVal,
+                            }));
+                            setPreviewRecoSize("");
+                          }}
+                          style={{
+                            border: "1px solid #d4d7dc",
+                            borderRadius: 6,
+                            padding: "6px 8px",
+                            fontSize: 12,
+                            color: resolvedTextColor,
+                            backgroundColor: "#ffffff",
+                          }}
+                        />
+                      </label>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const matched = recommendRowByMeasurements(
+                        guide.rows,
+                        previewCols,
+                        previewMeasureInputs,
+                        (raw) =>
+                          previewUnit === baseUnit
+                            ? raw
+                            : convertNumericString(raw, previewUnit),
+                      );
+                      setPreviewRecoSize(
+                        matched ||
+                          guide.rows?.[Math.floor((guide.rows?.length || 1) / 2)]
+                            ?.size ||
+                          "M",
+                      );
+                    }}
+                    style={{
+                      marginTop: 10,
+                      width: "100%",
+                      border: "none",
+                      borderRadius: buttonRadius,
+                      backgroundColor: resolvedPrimaryColor,
+                      color: "#ffffff",
+                      padding: "8px 12px",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    Recommend my size
+                  </button>
+
+                  {previewRecoSize && (
+                    <div
+                      style={{
+                        marginTop: 10,
+                        padding: "8px 10px",
+                        borderRadius: 8,
+                        border: "1px solid #e2e4e8",
+                        backgroundColor: "#f8f9fa",
+                        fontSize: 12,
+                        color: resolvedTextColor,
+                      }}
+                    >
+                      Recommended size: <strong>{previewRecoSize}</strong>
+                    </div>
+                  )}
                 </div>
               )}
 
