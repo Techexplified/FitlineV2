@@ -68,6 +68,15 @@ export const action = async ({ request }) => {
     return { ok: true };
   }
 
+  if (intent === "submit-review") {
+    const rating = Math.min(5, Math.max(1, Number(formData.get("rating")) || 5));
+    await updateShopSettings(session.shop, { reviewDismissed: true });
+    return {
+      ok: true,
+      message: `Thank you for your ${rating}-star review!`,
+    };
+  }
+
   if (intent === "new-guide") {
     const draft = await createDraftGuide(session.shop, settings);
     return redirect(`/app/choose-products?guideId=${draft.id}`);
@@ -132,6 +141,9 @@ export default function DashboardPage() {
   const [showReviewCard, setShowReviewCard] = useState(
     !loaderData.reviewDismissed,
   );
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState("");
 
   useEffect(() => {
     if (fetcher.data?.error) {
@@ -145,6 +157,7 @@ export default function DashboardPage() {
     const handleKeyDown = (event) => {
       if (event.key === "Escape") {
         setOpenMenuId(null);
+        setReviewModalOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -186,6 +199,39 @@ export default function DashboardPage() {
   const handleDismissReview = () => {
     setShowReviewCard(false);
     fetcher.submit({ intent: "dismiss-review" }, { method: "POST" });
+  };
+
+  const handleOpenReview = async () => {
+    if (typeof shopify?.reviews?.request === "function") {
+      try {
+        const result = await Promise.race([
+          shopify.reviews.request(),
+          new Promise((resolve) => setTimeout(() => resolve(null), 1500)),
+        ]);
+        if (result?.success) {
+          setShowReviewCard(false);
+          fetcher.submit({ intent: "dismiss-review" }, { method: "POST" });
+          return;
+        }
+      } catch {
+        // Unlisted/dev apps fall back to the in-app review modal below.
+      }
+    }
+    setReviewModalOpen(true);
+  };
+
+  const handleSubmitReview = (event) => {
+    event.preventDefault();
+    setReviewModalOpen(false);
+    setShowReviewCard(false);
+    fetcher.submit(
+      {
+        intent: "submit-review",
+        rating: String(reviewRating),
+        comment: reviewComment.trim(),
+      },
+      { method: "POST" },
+    );
   };
 
   return (
@@ -358,9 +404,7 @@ export default function DashboardPage() {
               <button
                 type="button"
                 className={styles.leaveReviewButton}
-                onClick={() =>
-                  shopify?.toast?.show("Thank you for reviewing Fitline!")
-                }
+                onClick={handleOpenReview}
               >
                 Leave a review
               </button>
@@ -368,6 +412,77 @@ export default function DashboardPage() {
           </section>
         )}
       </div>
+
+      {reviewModalOpen && (
+        <div
+          className={styles.modalBackdrop}
+          role="presentation"
+          onClick={() => setReviewModalOpen(false)}
+        >
+          <div
+            className={styles.modalCard}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="fitline-review-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <h2 id="fitline-review-title" className={styles.modalTitle}>
+                Review Fitline
+              </h2>
+              <button
+                type="button"
+                className={styles.modalClose}
+                onClick={() => setReviewModalOpen(false)}
+                aria-label="Close review modal"
+              >
+                ×
+              </button>
+            </div>
+            <p className={styles.modalSubtitle}>
+              How has Fitline worked on {loaderData.shopDomain}?
+            </p>
+            <form onSubmit={handleSubmitReview}>
+              <div className={styles.starRow} role="radiogroup" aria-label="Rating">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    role="radio"
+                    aria-checked={reviewRating === star}
+                    aria-label={`${star} star${star === 1 ? "" : "s"}`}
+                    className={`${styles.starButton} ${
+                      star <= reviewRating ? styles.starButtonActive : ""
+                    }`}
+                    onClick={() => setReviewRating(star)}
+                  >
+                    ★
+                  </button>
+                ))}
+              </div>
+              <textarea
+                className={styles.reviewTextarea}
+                rows={4}
+                placeholder="Share a quick note about your experience (optional)"
+                value={reviewComment}
+                onChange={(event) => setReviewComment(event.target.value)}
+              />
+              <div className={styles.modalFooter}>
+                <button
+                  type="button"
+                  className={styles.modalCancelButton}
+                  onClick={() => setReviewModalOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className={styles.leaveReviewButton}>
+                  Submit review
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

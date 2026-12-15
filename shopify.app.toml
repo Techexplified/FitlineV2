@@ -1,7 +1,7 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
 client_id = "b97ee5a67505798c6862bf3767ebce8e"
-application_url = "https://example.com"
+application_url = "https://fitline-v2.vercel.app"
 embedded = true
 name = "fitline"
 
@@ -10,7 +10,7 @@ name = "fitline"
 scopes = "read_products,read_themes,read_locales,read_orders,write_files,write_app_proxy"
 
 [app_proxy]
-url = "https://example.com/api/proxy"
+url = "https://fitline-v2.vercel.app/api/proxy"
 subpath = "fitline"
 prefix = "apps"
 
@@ -30,8 +30,7 @@ api_version = "2027-01"
   uri = "/webhooks/compliance"
 
 [auth]
-redirect_urls = [ "https://example.com/auth/callback", "https://example.com/api/auth" ]
+redirect_urls = [ "https://fitline-v2.vercel.app/auth/callback", "https://fitline-v2.vercel.app/api/auth" ]
 
 [build]
-include_config_on_deploy = true
 automatically_update_urls_on_dev = true
