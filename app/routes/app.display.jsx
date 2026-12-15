@@ -4,7 +4,9 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 import { authenticate } from "../shopify.server";
 import {
+  FONT_OPTIONS,
   getDefaultDiagramUrl,
+  getGoogleFontStylesheet,
   PLAN_CONFIG,
   recommendRowByMeasurements,
 } from "../lib/fitline-constants";
@@ -44,14 +46,6 @@ const PLACEMENT_OPTIONS = [
     description:
       "A tab pinned to the page edge, reachable while scrolling.",
   },
-];
-
-const FONT_OPTIONS = [
-  { label: "Use theme font", value: "inherit" },
-  { label: "Inter", value: '"Inter", sans-serif' },
-  { label: "System UI", value: "-apple-system, BlinkMacSystemFont, sans-serif" },
-  { label: "DM Sans", value: '"DM Sans", sans-serif' },
-  { label: "Georgia", value: "Georgia, serif" },
 ];
 
 export const loader = async ({ request }) => {
@@ -352,6 +346,10 @@ export default function DisplayPage() {
   const scopedPreviewCss = useMemo(
     () => scopeCustomCss(customCss, "#fitline-widget-preview"),
     [customCss],
+  );
+  const googleFontHref = useMemo(
+    () => getGoogleFontStylesheet(fontFamily),
+    [fontFamily],
   );
 
   const isSaving = fetcher.state !== "idle";
@@ -919,8 +917,12 @@ export default function DisplayPage() {
               style={{
                 borderRadius: panelRadius,
                 color: resolvedTextColor,
+                fontFamily: fontFamily || "inherit",
               }}
             >
+              {googleFontHref && (
+                <link rel="stylesheet" href={googleFontHref} />
+              )}
               {scopedPreviewCss && <style>{scopedPreviewCss}</style>}
               <div className={styles.previewPopupHeader}>
                 <p

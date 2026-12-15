@@ -501,3 +501,67 @@ export function recommendRowByMeasurements(rows, cols, inputValues, transformCel
   }
   return bestRow?.size || null;
 }
+
+export const FONT_OPTIONS = [
+  { label: "Use theme font", value: "inherit", googleFont: null },
+  {
+    label: "System UI",
+    value: "-apple-system, BlinkMacSystemFont, sans-serif",
+    googleFont: null,
+  },
+  { label: "Inter", value: '"Inter", sans-serif', googleFont: "Inter:wght@400;500;600;700" },
+  { label: "DM Sans", value: '"DM Sans", sans-serif', googleFont: "DM+Sans:wght@400;500;600;700" },
+  {
+    label: "Plus Jakarta Sans",
+    value: '"Plus Jakarta Sans", sans-serif',
+    googleFont: "Plus+Jakarta+Sans:wght@400;500;600;700",
+  },
+  { label: "Poppins", value: '"Poppins", sans-serif', googleFont: "Poppins:wght@400;500;600;700" },
+  {
+    label: "Montserrat",
+    value: '"Montserrat", sans-serif',
+    googleFont: "Montserrat:wght@400;500;600;700",
+  },
+  { label: "Lato", value: '"Lato", sans-serif', googleFont: "Lato:wght@400;700" },
+  {
+    label: "Open Sans",
+    value: '"Open Sans", sans-serif',
+    googleFont: "Open+Sans:wght@400;500;600;700",
+  },
+  { label: "Roboto", value: '"Roboto", sans-serif', googleFont: "Roboto:wght@400;500;700" },
+  { label: "Manrope", value: '"Manrope", sans-serif', googleFont: "Manrope:wght@400;500;600;700" },
+  {
+    label: "Work Sans",
+    value: '"Work Sans", sans-serif',
+    googleFont: "Work+Sans:wght@400;500;600;700",
+  },
+  { label: "Nunito", value: '"Nunito", sans-serif', googleFont: "Nunito:wght@400;600;700" },
+  {
+    label: "Playfair Display",
+    value: '"Playfair Display", serif',
+    googleFont: "Playfair+Display:wght@400;600;700",
+  },
+  {
+    label: "Merriweather",
+    value: '"Merriweather", serif',
+    googleFont: "Merriweather:wght@400;700",
+  },
+  { label: "Lora", value: '"Lora", serif', googleFont: "Lora:wght@400;600;700" },
+  { label: "Georgia", value: "Georgia, serif", googleFont: null },
+  {
+    label: "Times New Roman",
+    value: '"Times New Roman", Times, serif',
+    googleFont: null,
+  },
+  {
+    label: "JetBrains Mono",
+    value: '"JetBrains Mono", monospace',
+    googleFont: "JetBrains+Mono:wght@400;500;600",
+  },
+];
+
+export function getGoogleFontStylesheet(fontFamilyValue) {
+  const match = FONT_OPTIONS.find((item) => item.value === fontFamilyValue);
+  if (!match?.googleFont) return null;
+  return `https://fonts.googleapis.com/css2?family=${match.googleFont}&display=swap`;
+}

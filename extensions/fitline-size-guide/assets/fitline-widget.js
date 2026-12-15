@@ -254,6 +254,22 @@
     widgetContainer.id = "fitline-storefront-widget";
     widgetContainer.style.fontFamily = guide.fontFamily || "inherit";
 
+    if (guide.fontFamily && guide.fontFamily !== "inherit") {
+      const fontMatch = String(guide.fontFamily).match(/"([^"]+)"/);
+      const fontName = fontMatch?.[1];
+      if (
+        fontName &&
+        !["Times New Roman", "Georgia"].includes(fontName) &&
+        !document.querySelector(`link[data-fitline-font="${fontName}"]`)
+      ) {
+        const fontLink = document.createElement("link");
+        fontLink.rel = "stylesheet";
+        fontLink.dataset.fitlineFont = fontName;
+        fontLink.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontName).replace(/%20/g, "+")}:wght@400;500;600;700&display=swap`;
+        document.head.appendChild(fontLink);
+      }
+    }
+
     if (guide.customCss) {
       const styleTag = document.createElement("style");
       styleTag.textContent = scopeCss(
