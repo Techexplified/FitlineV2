@@ -98,15 +98,25 @@ export const loader = async ({ request }) => {
   ]);
 
   let currentPlan = settings.plan || "free";
+  let currentBillingCycle = settings.billingCycle || "monthly";
   if (activeSubs.length > 0) {
     const active = activeSubs[0];
     const detectedPlan = inferPlanFromSubscriptionName(active.name);
-    if (detectedPlan !== settings.plan || active.id !== settings.subscriptionId) {
+    const interval =
+      active.lineItems?.[0]?.plan?.pricingDetails?.interval || "";
+    const detectedCycle = interval === "ANNUAL" ? "yearly" : "monthly";
+    if (
+      detectedPlan !== settings.plan ||
+      active.id !== settings.subscriptionId ||
+      detectedCycle !== settings.billingCycle
+    ) {
       await updateShopSettings(session.shop, {
         plan: detectedPlan,
+        billingCycle: detectedCycle,
         subscriptionId: active.id,
       });
       currentPlan = detectedPlan;
+      currentBillingCycle = detectedCycle;
     }
   } else if (settings.subscriptionId) {
     await updateShopSettings(session.shop, {
@@ -118,7 +128,7 @@ export const loader = async ({ request }) => {
 
   return {
     currentPlan,
-    billingCycle: settings.billingCycle || "monthly",
+    billingCycle: currentBillingCycle,
   };
 };
 
@@ -135,7 +145,18 @@ export const action = async ({ request }) => {
 
   if (planId === "free") {
     if (settings.subscriptionId) {
-      await cancelShopifySubscription(admin, settings.subscriptionId);
+      const cancelRes = await cancelShopifySubscription(
+        admin,
+        settings.subscriptionId,
+      );
+      if (!cancelRes?.cancelled) {
+        return {
+          ok: false,
+          error:
+            cancelRes?.error ||
+            "Could not cancel your active Shopify subscription.",
+        };
+      }
     }
     await updateShopSettings(session.shop, {
       plan: "free",
@@ -221,7 +242,10 @@ export default function PlansPage() {
   const isSubmitting = fetcher.state !== "idle";
 
   const handleSelectPlan = (plan) => {
-    if (plan.id === currentPlanId || isSubmitting) return;
+    const isSamePlanAndCycle =
+      plan.id === currentPlanId &&
+      (plan.id === "free" || billingCycle === loaderData.billingCycle);
+    if (isSamePlanAndCycle || isSubmitting) return;
     fetcher.submit(
       { planId: plan.id, billingCycle },
       { method: "POST" },
@@ -267,7 +291,9 @@ export default function PlansPage() {
 
         <section className={styles.plansGrid} aria-label="Subscription plans">
           {PLANS.map((plan) => {
-            const isCurrent = plan.id === currentPlanId;
+            const isCurrent =
+              plan.id === currentPlanId &&
+              (plan.id === "free" || billingCycle === loaderData.billingCycle);
             const displayPrice =
               billingCycle === "yearly" ? plan.yearlyPrice : plan.monthlyPrice;
 

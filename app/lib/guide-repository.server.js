@@ -172,7 +172,7 @@ export async function findMatchingGuideForProduct(shop, productGid) {
     if (specificMatch) return specificMatch;
   }
 
-  return guides.find((guide) => guide.selectionMode === "all") || guides[0];
+  return guides.find((guide) => guide.selectionMode === "all") || null;
 }
 
 export async function duplicateGuide(shop, guideId, planId) {

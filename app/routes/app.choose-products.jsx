@@ -270,10 +270,14 @@ export default function ChooseProductsPage() {
   };
 
   const handleSelectMode = (mode) => {
-    setSelectionMode(mode);
     if (mode === "specific") {
       openProductModal();
+      if (selectedProductIds.length > 0) {
+        setSelectionMode("specific");
+      }
+      return;
     }
+    setSelectionMode(mode);
   };
 
   const handleToggleProduct = (productId) => {
@@ -738,7 +742,20 @@ export default function ChooseProductsPage() {
                   <div className={styles.miniThumbRow} aria-hidden="true">
                     {draftMiniPreviewProducts.map((product) => (
                       <span key={product.id} className={styles.miniThumb}>
-                        {renderFallbackProductIcon(product.category, 14)}
+                        {product.imageUrl ? (
+                          <img
+                            src={product.imageUrl}
+                            alt=""
+                            style={{
+                              width: "100%",
+                              height: "100%",
+                              objectFit: "cover",
+                              borderRadius: "inherit",
+                            }}
+                          />
+                        ) : (
+                          renderFallbackProductIcon(product.category, 14)
+                        )}
                       </span>
                     ))}
                   </div>

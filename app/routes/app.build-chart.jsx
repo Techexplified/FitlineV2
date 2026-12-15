@@ -5,6 +5,8 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 import { authenticate } from "../shopify.server";
 import {
+  DIAGRAM_LIBRARY,
+  getDefaultDiagramUrl,
   INTERNATIONAL_COUNTRIES,
   PLAN_CONFIG,
   safeJsonParse,
@@ -495,8 +497,9 @@ export default function BuildChartPage() {
   const [previewDevice, setPreviewDevice] = useState("desktop");
   const [previewTab, setPreviewTab] = useState("chart");
 
-  // Modal state for "Build chart from an image"
+  // Modal state for "Build chart from an image" & "Diagram library"
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
+  const [isLibraryModalOpen, setIsLibraryModalOpen] = useState(false);
   const [importColumns, setImportColumns] = useState(
     INITIAL_IMAGE_IMPORT_COLUMNS,
   );
@@ -540,15 +543,16 @@ export default function BuildChartPage() {
   }, [diagramFetcher.data, shopify]);
 
   useEffect(() => {
-    if (!isImageModalOpen) return undefined;
+    if (!isImageModalOpen && !isLibraryModalOpen) return undefined;
     const handleKeyDown = (event) => {
       if (event.key === "Escape") {
         setIsImageModalOpen(false);
+        setIsLibraryModalOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isImageModalOpen]);
+  }, [isImageModalOpen, isLibraryModalOpen]);
 
   const filteredCountries = useMemo(() => {
     const query = countrySearch.trim().toLowerCase();
@@ -673,22 +677,61 @@ export default function BuildChartPage() {
   };
 
   const handleDiagramUpload = (event) => {
-    const file = event.target.files?.[0];
+    const input = event.target;
+    const file = input.files?.[0];
+    input.value = "";
     if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      shopify?.toast?.show("Please pick an image smaller than 10 MB.");
+      return;
+    }
+
+    const submitPayload = (dataUrl, mimeType, filename) => {
+      const base64Data = String(dataUrl).split(",")[1] || "";
+      if (!base64Data) {
+        shopify?.toast?.show("Could not read the selected image.");
+        return;
+      }
+      diagramFetcher.submit(
+        {
+          intent: "upload-diagram",
+          filename,
+          mimeType,
+          base64Data,
+        },
+        { method: "POST" },
+      );
+    };
+
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === "string") {
-        const base64Data = reader.result.split(",")[1] || "";
-        diagramFetcher.submit(
-          {
-            intent: "upload-diagram",
-            filename: file.name,
-            mimeType: file.type || "image/png",
-            base64Data,
-          },
-          { method: "POST" },
-        );
+      if (typeof reader.result !== "string") return;
+      const rawDataUrl = reader.result;
+      // Keep serverless payloads safely below Vercel's 4.5 MB limit by downscaling large photos.
+      if (file.size <= 1.2 * 1024 * 1024) {
+        submitPayload(rawDataUrl, file.type || "image/png", file.name);
+        return;
       }
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1200;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          submitPayload(rawDataUrl, file.type || "image/png", file.name);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const compressed = canvas.toDataURL("image/jpeg", 0.85);
+        submitPayload(compressed, "image/jpeg", file.name.replace(/\.[^.]+$/, ".jpg"));
+      };
+      img.onerror = () => {
+        submitPayload(rawDataUrl, file.type || "image/png", file.name);
+      };
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
   };
@@ -799,6 +842,8 @@ export default function BuildChartPage() {
 
   const importsLeft = Math.max(0, planLimits.maxAiImports - aiImportsUsed);
   const isSaving = fetcher.state !== "idle";
+  const isUploadingDiagram = diagramFetcher.state !== "idle";
+  const effectiveDiagramUrl = imageUrl || getDefaultDiagramUrl(selectedTemplateId);
 
   return (
     <div className={styles.page}>
@@ -1217,19 +1262,15 @@ export default function BuildChartPage() {
                 <div className={styles.imageOptionsRow}>
                   <div className={styles.imageSelectedTile}>
                     <div className={styles.imageSelectedPreview}>
-                      {imageUrl ? (
-                        <img
-                          src={imageUrl}
-                          alt="Measurement guide"
-                          style={{
-                            width: "100%",
-                            height: "100%",
-                            objectFit: "cover",
-                          }}
-                        />
-                      ) : (
-                        renderTemplateIcon(selectedTemplateId)
-                      )}
+                      <img
+                        src={effectiveDiagramUrl}
+                        alt="Measurement guide"
+                        style={{
+                          width: "100%",
+                          height: "100%",
+                          objectFit: "cover",
+                        }}
+                      />
                     </div>
                     <div className={styles.imageSelectedCaption}>
                       How to measure
@@ -1239,10 +1280,7 @@ export default function BuildChartPage() {
                   <button
                     type="button"
                     className={styles.imageDashedTile}
-                    onClick={() => {
-                      setImageUrl("");
-                      shopify?.toast?.show("Using built-in measurement diagram");
-                    }}
+                    onClick={() => setIsLibraryModalOpen(true)}
                   >
                     <GalleryIcon />
                     <span>Add from library</span>
@@ -1258,12 +1296,28 @@ export default function BuildChartPage() {
                   <button
                     type="button"
                     className={styles.imageDashedTile}
+                    disabled={isUploadingDiagram}
                     onClick={() => diagramUploadRef.current?.click()}
                   >
                     <UploadIcon />
-                    <span>Upload your own</span>
+                    <span>
+                      {isUploadingDiagram ? "Uploading..." : "Upload your own"}
+                    </span>
                   </button>
                 </div>
+
+                {imageUrl && (
+                  <button
+                    type="button"
+                    className={styles.imageResetLink}
+                    onClick={() => {
+                      setImageUrl("");
+                      shopify?.toast?.show("Reset to default template diagram");
+                    }}
+                  >
+                    Reset to default diagram
+                  </button>
+                )}
 
                 <div className={styles.imageFieldsRow}>
                   <div>
@@ -1455,6 +1509,22 @@ export default function BuildChartPage() {
 
               {previewTab === "chart" && (
                 <>
+                  {imagePlacement === "Above size chart" && (
+                    <div className={styles.previewHowToBox} style={{ marginTop: 10, marginBottom: 10 }}>
+                      <img
+                        src={effectiveDiagramUrl}
+                        alt="How to measure"
+                        style={{
+                          maxWidth: "100%",
+                          maxHeight: 110,
+                          borderRadius: 6,
+                          marginBottom: 6,
+                        }}
+                      />
+                      {imageCaption && <p style={{ margin: 0 }}>{imageCaption}</p>}
+                    </div>
+                  )}
+
                   <div className={styles.previewControlsRow}>
                     <div className={styles.previewUnitToggle}>
                       <button
@@ -1512,27 +1582,37 @@ export default function BuildChartPage() {
                       </tbody>
                     </table>
                   </div>
+
+                  {imagePlacement === "Below size chart" && (
+                    <div className={styles.previewHowToBox} style={{ marginTop: 10 }}>
+                      <img
+                        src={effectiveDiagramUrl}
+                        alt="How to measure"
+                        style={{
+                          maxWidth: "100%",
+                          maxHeight: 110,
+                          borderRadius: 6,
+                          marginBottom: 6,
+                        }}
+                      />
+                      {imageCaption && <p style={{ margin: 0 }}>{imageCaption}</p>}
+                    </div>
+                  )}
                 </>
               )}
 
               {previewTab === "measure" && (
                 <div className={styles.previewHowToBox}>
-                  {imageUrl ? (
-                    <img
-                      src={imageUrl}
-                      alt="How to measure"
-                      style={{
-                        maxWidth: "100%",
-                        maxHeight: 130,
-                        borderRadius: 6,
-                        marginBottom: 8,
-                      }}
-                    />
-                  ) : (
-                    <p style={{ margin: 0, fontWeight: 600, color: "#141414" }}>
-                      How to measure diagram
-                    </p>
-                  )}
+                  <img
+                    src={effectiveDiagramUrl}
+                    alt="How to measure"
+                    style={{
+                      maxWidth: "100%",
+                      maxHeight: 130,
+                      borderRadius: 6,
+                      marginBottom: 8,
+                    }}
+                  />
                   <p style={{ margin: "6px 0 0" }}>
                     {imageCaption || "Model is 170 cm and wears S"}
                   </p>
@@ -1727,6 +1807,82 @@ export default function BuildChartPage() {
                 onClick={handleUseImportedChart}
               >
                 Use this chart
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isLibraryModalOpen && (
+        <div
+          className={styles.modalBackdrop}
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setIsLibraryModalOpen(false);
+            }
+          }}
+        >
+          <div
+            className={styles.modalDialog}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="diagram-library-title"
+          >
+            <div className={styles.modalHeader}>
+              <div className={styles.modalTitleWrap}>
+                <GalleryIcon />
+                <h2 id="diagram-library-title" className={styles.modalTitle}>
+                  Choose from diagram library
+                </h2>
+              </div>
+              <button
+                type="button"
+                className={styles.modalCloseButton}
+                onClick={() => setIsLibraryModalOpen(false)}
+                aria-label="Close diagram library"
+              >
+                <CloseIcon />
+              </button>
+            </div>
+
+            <div className={styles.libraryGrid}>
+              {DIAGRAM_LIBRARY.map((item) => {
+                const isSelected = effectiveDiagramUrl === item.url;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`${styles.libraryCard} ${
+                      isSelected ? styles.libraryCardActive : ""
+                    }`}
+                    onClick={() => {
+                      setImageUrl(item.url);
+                      setIsLibraryModalOpen(false);
+                      shopify?.toast?.show(`Selected "${item.title}" diagram`);
+                    }}
+                  >
+                    <img
+                      src={item.url}
+                      alt={item.title}
+                      className={styles.libraryCardThumb}
+                    />
+                    <span className={styles.libraryCardTitle}>{item.title}</span>
+                    <span className={styles.libraryCardSubtitle}>
+                      {item.subtitle}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className={styles.modalFooter}>
+              <button
+                type="button"
+                className={styles.secondaryModalButton}
+                onClick={() => setIsLibraryModalOpen(false)}
+              >
+                Close
               </button>
             </div>
           </div>

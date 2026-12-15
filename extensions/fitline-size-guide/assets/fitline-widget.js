@@ -19,6 +19,7 @@
   function trackEvent(guideId, eventType, extra = {}) {
     fetch("/apps/fitline", {
       method: "POST",
+      keepalive: true,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         guideId,
@@ -30,14 +31,19 @@
     }).catch(() => {});
   }
 
-  function readSavedSize(shopDomain, rememberEnabled) {
+  function getSavedSizeKey(shopDomain, category) {
+    return `fitline_saved_size_${shopDomain}_${category || "apparel"}`;
+  }
+
+  function readSavedSize(shopDomain, category, rememberEnabled) {
     if (!rememberEnabled) return null;
     try {
-      const raw = localStorage.getItem(`fitline_saved_size_${shopDomain}`);
+      const storageKey = getSavedSizeKey(shopDomain, category);
+      const raw = localStorage.getItem(storageKey);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (parsed?.expiresAt && Date.now() > parsed.expiresAt) {
-        localStorage.removeItem(`fitline_saved_size_${shopDomain}`);
+        localStorage.removeItem(storageKey);
         return null;
       }
       return parsed?.size || null;
@@ -46,13 +52,54 @@
     }
   }
 
-  function writeSavedSize(shopDomain, size, rememberDays) {
+  function writeSavedSize(shopDomain, category, size, rememberDays) {
     const days = Number(rememberDays) || 90;
     const expiresAt = Date.now() + days * 24 * 60 * 60 * 1000;
     localStorage.setItem(
-      `fitline_saved_size_${shopDomain}`,
+      getSavedSizeKey(shopDomain, category),
       JSON.stringify({ size, expiresAt }),
     );
+  }
+
+  function removeSavedSize(shopDomain, category) {
+    localStorage.removeItem(getSavedSizeKey(shopDomain, category));
+  }
+
+  const BRAND_OFFSETS = {
+    Zara: -1,
+    Mango: -1,
+    Shein: -1,
+    ASOS: 0,
+    Uniqlo: 0,
+    Nike: 0,
+    Adidas: 0,
+    "H&M": 1,
+    Gap: 1,
+    "Levi's": 0,
+  };
+
+  function getFallbackDiagramDataUrl(templateId) {
+    let inner =
+      '<rect width="260" height="150" rx="10" fill="#F8FAFC"/>' +
+      '<path d="M90 28L70 42L79 60L92 52V122H168V52L181 60L190 42L170 28C163 36 149 41 130 41C111 41 97 36 90 28Z" fill="#FFFFFF" stroke="#1E293B" stroke-width="2" stroke-linejoin="round"/>' +
+      '<line x1="92" y1="68" x2="168" y2="68" stroke="#2563EB" stroke-width="2" stroke-dasharray="4 3"/>' +
+      '<line x1="92" y1="96" x2="168" y2="96" stroke="#0EA5E9" stroke-width="2" stroke-dasharray="4 3"/>' +
+      '<text x="16" y="138" font-family="sans-serif" font-size="10" fill="#475569">Measure Chest, Waist &amp; Length flat</text>';
+    if (templateId === "footwear") {
+      inner =
+        '<rect width="260" height="150" rx="10" fill="#F8FAFC"/>' +
+        '<path d="M58 96C52 82 60 58 84 54C102 51 116 62 142 64C172 67 204 72 206 90C208 106 184 110 144 110C106 110 66 112 58 96Z" fill="#FFFFFF" stroke="#1E293B" stroke-width="2" stroke-linejoin="round"/>' +
+        '<line x1="56" y1="122" x2="206" y2="122" stroke="#2563EB" stroke-width="2"/>' +
+        '<text x="130" y="142" font-family="sans-serif" font-size="10" fill="#475569" text-anchor="middle">Measure heel to longest toe</text>';
+    } else if (templateId === "dresses") {
+      inner =
+        '<rect width="260" height="150" rx="10" fill="#F8FAFC"/>' +
+        '<path d="M104 22L94 56L76 122H184L166 56L156 22C149 28 140 31 130 31C120 31 111 28 104 22Z" fill="#FFFFFF" stroke="#1E293B" stroke-width="2" stroke-linejoin="round"/>' +
+        '<line x1="97" y1="45" x2="163" y2="45" stroke="#2563EB" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<line x1="94" y1="64" x2="166" y2="64" stroke="#0EA5E9" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<text x="16" y="138" font-family="sans-serif" font-size="10" fill="#475569">Measure Bust, Waist &amp; Length</text>';
+    }
+    return `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 150" fill="none">${inner}</svg>`)}`;
   }
 
   function convertNumberString(raw, toUnit) {
@@ -167,18 +214,22 @@
       availableMethods.push({ id: "brand", label: "Brand" });
     }
 
+    const guideCategory = guide.templateId || "apparel";
     let findMethod = availableMethods[0]?.id || "measurements";
-    let savedSize = readSavedSize(shop, guide.rememberEnabled);
+    let savedSize = readSavedSize(shop, guideCategory, guide.rememberEnabled);
 
     // State for Fit Finder inputs
+    const chartCols = guide.measurements || ["Chest"];
+    const validAskCols = (guide.askMeasurements || []).filter((col) =>
+      chartCols.includes(col),
+    );
     const askCols =
-      guide.askMeasurements?.length > 0
-        ? guide.askMeasurements
-        : guide.measurements || ["Chest"];
+      validAskCols.length > 0 ? validAskCols : chartCols.slice(0, 2);
     const measureValues = {};
     askCols.forEach((col) => {
       measureValues[col] = "";
     });
+    let measureError = "";
     let quickHeight = "165";
     let quickWeight = "62";
     let quickAge = "25 to 34";
@@ -257,10 +308,17 @@
 
     const savedBadge = document.createElement("span");
     savedBadge.className = "fitline-saved-pill";
-    if (savedSize) {
-      savedBadge.textContent = `Your size: ${savedSize}`;
-      triggerWrap.appendChild(savedBadge);
+    function syncSavedBadge() {
+      if (savedSize && guide.rememberEnabled) {
+        savedBadge.textContent = `Your size: ${savedSize}`;
+        if (!savedBadge.parentNode) {
+          triggerWrap.appendChild(savedBadge);
+        }
+      } else if (savedBadge.parentNode) {
+        savedBadge.parentNode.removeChild(savedBadge);
+      }
     }
+    syncSavedBadge();
 
     if (mountTarget !== root) {
       mountTarget.parentNode.insertBefore(triggerWrap, mountTarget);
@@ -279,6 +337,13 @@
     function computeMeasurementSize() {
       const rows = guide.rows || [];
       if (rows.length === 0) return { size: "M", note: "Default recommendation." };
+      const hasNumericInput = askCols.some((col) => {
+        const val = Number.parseFloat(measureValues[col]);
+        return !Number.isNaN(val) && val > 0;
+      });
+      if (!hasNumericInput) {
+        return { error: "Please enter at least one measurement." };
+      }
       let bestRow = rows[0];
       let bestDist = Infinity;
 
@@ -293,7 +358,7 @@
               ? rawCell
               : convertNumberString(rawCell, activeUnit);
           const mid = parseCellMidpoint(convertedCell);
-          if (!Number.isNaN(val) && mid != null) {
+          if (!Number.isNaN(val) && val > 0 && mid != null) {
             dist += Math.abs(val - mid);
             count += 1;
           }
@@ -318,6 +383,7 @@
       if (quickBodyShape === "Slim") ratio -= 0.12;
       if (quickFitPref === "Loose") ratio += 0.12;
       if (quickFitPref === "Snug") ratio -= 0.12;
+      if (quickAge === "45 to 54" || quickAge === "55+") ratio += 0.04;
       const clamped = Math.max(0, Math.min(0.99, ratio));
       const idx =
         rows.length > 0
@@ -330,18 +396,40 @@
       };
     }
 
+    function computeBrandSize() {
+      const rows = guide.rows || [];
+      if (rows.length === 0) {
+        return {
+          size: selectedBrandSize,
+          note: `Matched from ${selectedBrand} size ${selectedBrandSize}.`,
+        };
+      }
+      const idx = Math.max(
+        0,
+        rows.findIndex((r) => r.size === selectedBrandSize),
+      );
+      const offset = BRAND_OFFSETS[selectedBrand] ?? 0;
+      const targetIdx = Math.max(0, Math.min(rows.length - 1, idx + offset));
+      const targetSize = rows[targetIdx]?.size || selectedBrandSize;
+      const fitNote =
+        offset < 0
+          ? `${selectedBrand} tends to run smaller, so we matched ${targetSize}.`
+          : offset > 0
+            ? `${selectedBrand} tends to run relaxed, so we matched ${targetSize}.`
+            : `Matched from ${selectedBrand} size ${selectedBrandSize}.`;
+      return { size: targetSize, note: fitNote };
+    }
+
     function renderDiagramElement() {
       const box = document.createElement("div");
       box.style.padding = "12px 0";
-      if (guide.imageUrl) {
-        const img = document.createElement("img");
-        img.src = guide.imageUrl;
-        img.alt = "How to measure";
-        img.style.maxWidth = "100%";
-        img.style.borderRadius = "8px";
-        img.style.display = "block";
-        box.appendChild(img);
-      }
+      const img = document.createElement("img");
+      img.src = guide.imageUrl || getFallbackDiagramDataUrl(guide.templateId);
+      img.alt = "How to measure";
+      img.style.maxWidth = "100%";
+      img.style.borderRadius = "8px";
+      img.style.display = "block";
+      box.appendChild(img);
       const caption = document.createElement("p");
       caption.style.fontSize = "13px";
       caption.style.margin = "8px 0 0";
@@ -359,6 +447,14 @@
       const wrapper = document.createElement("div");
       wrapper.className =
         guide.placement === "inline" ? "" : "fitline-backdrop";
+      if (guide.placement !== "inline") {
+        wrapper.addEventListener("click", (event) => {
+          if (event.target === wrapper) {
+            isOpen = false;
+            renderModal();
+          }
+        });
+      }
 
       const panel = document.createElement("div");
       panel.className =
@@ -414,7 +510,7 @@
       panel.appendChild(tabs);
 
       if (activeTab === "chart") {
-        if (guide.imagePlacement === "Above size chart" && guide.imageUrl) {
+        if (guide.imagePlacement === "Above size chart") {
           panel.appendChild(renderDiagramElement());
         }
 
@@ -512,7 +608,7 @@
         tableWrap.appendChild(table);
         panel.appendChild(tableWrap);
 
-        if (guide.imagePlacement === "Below size chart" && guide.imageUrl) {
+        if (guide.imagePlacement === "Below size chart") {
           panel.appendChild(renderDiagramElement());
         }
       } else if (activeTab === "measure") {
@@ -699,25 +795,39 @@
 
         panel.appendChild(fieldsWrap);
 
+        if (measureError && findMethod === "measurements") {
+          const errEl = document.createElement("p");
+          errEl.style.margin = "8px 0 0";
+          errEl.style.fontSize = "12px";
+          errEl.style.color = "#dc2626";
+          errEl.textContent = measureError;
+          panel.appendChild(errEl);
+        }
+
         const calcBtn = document.createElement("button");
         calcBtn.type = "button";
         calcBtn.className = "fitline-submit-btn";
         calcBtn.textContent = "Recommend my size";
         calcBtn.addEventListener("click", () => {
+          measureError = "";
           if (findMethod === "measurements") {
-            currentReco = computeMeasurementSize();
+            const res = computeMeasurementSize();
+            if (res.error) {
+              measureError = res.error;
+              renderModal();
+              return;
+            }
+            currentReco = res;
           } else if (findMethod === "quick_fit") {
             currentReco = computeQuickFitSize();
           } else {
-            currentReco = {
-              size: selectedBrandSize,
-              note: `Matched from ${selectedBrand} size ${selectedBrandSize}.`,
-            };
+            currentReco = computeBrandSize();
           }
           savedSize = currentReco.size;
           if (guide.rememberEnabled && saveSizeTicked) {
-            writeSavedSize(shop, currentReco.size, guide.rememberDays);
+            writeSavedSize(shop, guideCategory, currentReco.size, guide.rememberDays);
           }
+          syncSavedBadge();
           attachRecommendationToCartForms(currentReco.size, guide.id);
           trackEvent(guide.id, "recommendation_shown", {
             method: findMethod,
@@ -759,10 +869,13 @@
             saveChk.addEventListener("change", (e) => {
               saveSizeTicked = e.target.checked;
               if (saveSizeTicked) {
-                writeSavedSize(shop, currentReco.size, guide.rememberDays);
+                writeSavedSize(shop, guideCategory, currentReco.size, guide.rememberDays);
+                savedSize = currentReco.size;
               } else {
-                localStorage.removeItem(`fitline_saved_size_${shop}`);
+                removeSavedSize(shop, guideCategory);
+                savedSize = null;
               }
+              syncSavedBadge();
             });
             saveLbl.appendChild(saveChk);
             saveLbl.appendChild(

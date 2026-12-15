@@ -216,6 +216,7 @@ function ExpandIcon() {
 export default function Index() {
   const loaderData = useLoaderData();
   const fetcher = useFetcher();
+  const startFetcher = useFetcher();
   const shopify = useAppBridge();
 
   const [isThemeEnabled, setIsThemeEnabled] = useState(
@@ -248,6 +249,7 @@ export default function Index() {
   const isCheckingTheme =
     fetcher.state !== "idle" &&
     fetcher.formData?.get("intent") === "check-theme";
+  const isStarting = startFetcher.state !== "idle";
 
   const handleOpenThemeEditor = () => {
     window.open(loaderData.themeEditorUrl, "_blank", "noopener,noreferrer");
@@ -266,8 +268,8 @@ export default function Index() {
   };
 
   const handleGetStarted = () => {
-    if (!isThemeEnabled) return;
-    fetcher.submit({ intent: "start-wizard" }, { method: "POST" });
+    if (!isThemeEnabled || isStarting) return;
+    startFetcher.submit({ intent: "start-wizard" }, { method: "POST" });
   };
 
   return (
@@ -362,6 +364,9 @@ export default function Index() {
                     value={selectedCountry}
                     onChange={(event) => handleCountryChange(event.target.value)}
                   >
+                    {!COUNTRY_DEFAULTS.some((c) => c.name === selectedCountry) && (
+                      <option value={selectedCountry}>{selectedCountry}</option>
+                    )}
                     {COUNTRY_DEFAULTS.map((country) => (
                       <option key={country.name} value={country.name}>
                         {country.name}
@@ -416,10 +421,10 @@ export default function Index() {
           <button
             type="button"
             className={styles.ctaButton}
-            disabled={!isThemeEnabled}
+            disabled={!isThemeEnabled || isStarting}
             onClick={handleGetStarted}
           >
-            Get started
+            {isStarting ? "Starting..." : "Get started"}
           </button>
           <p className={styles.ctaNote}>
             {isThemeEnabled

@@ -417,14 +417,17 @@ export default function DashboardPage() {
         <div
           className={styles.modalBackdrop}
           role="presentation"
-          onClick={() => setReviewModalOpen(false)}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setReviewModalOpen(false);
+            }
+          }}
         >
           <div
             className={styles.modalCard}
             role="dialog"
             aria-modal="true"
             aria-labelledby="fitline-review-title"
-            onClick={(event) => event.stopPropagation()}
           >
             <div className={styles.modalHeader}>
               <h2 id="fitline-review-title" className={styles.modalTitle}>

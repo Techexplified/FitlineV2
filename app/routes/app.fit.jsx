@@ -1,10 +1,14 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { redirect, useFetcher, useLoaderData, useNavigate } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 import { authenticate } from "../shopify.server";
-import { PLAN_CONFIG, safeJsonParse } from "../lib/fitline-constants";
+import {
+  BRAND_FIT_OFFSETS,
+  PLAN_CONFIG,
+  safeJsonParse,
+} from "../lib/fitline-constants";
 import {
   getShopContext,
   getStoreProducts,
@@ -66,6 +70,23 @@ export const action = async ({ request }) => {
   const guideId = String(formData.get("guideId") || "");
 
   if (guideId) {
+    const [settings, existingGuide, publishedBefore] = await Promise.all([
+      getOrCreateShopSettings(session.shop),
+      prisma.sizeGuide.findFirst({ where: { id: guideId, shop: session.shop } }),
+      listPublishedGuides(session.shop),
+    ]);
+    const planLimits = PLAN_CONFIG[settings.plan] || PLAN_CONFIG.free;
+    if (
+      existingGuide &&
+      existingGuide.status !== "published" &&
+      publishedBefore.length >= planLimits.maxGuides
+    ) {
+      return {
+        ok: false,
+        error: `Your ${planLimits.name} plan allows up to ${planLimits.maxGuides} published size guides. Upgrade on Plans to publish more.`,
+      };
+    }
+
     const askMeasurements = safeJsonParse(
       String(formData.get("askMeasurements") || "[]"),
       ["Chest", "Waist"],
@@ -77,6 +98,10 @@ export const action = async ({ request }) => {
     const brands = safeJsonParse(
       String(formData.get("brands") || "[]"),
       [],
+    );
+    const parsedDays = Number.parseInt(
+      String(formData.get("rememberDays") || "90"),
+      10,
     );
 
     await prisma.sizeGuide.updateMany({
@@ -91,10 +116,7 @@ export const action = async ({ request }) => {
         brandCompareEnabled: formData.get("brandCompareEnabled") === "true",
         brandsJson: JSON.stringify(brands),
         rememberEnabled: formData.get("rememberEnabled") === "true",
-        rememberDays: Number.parseInt(
-          String(formData.get("rememberDays") || "90"),
-          10,
-        ),
+        rememberDays: Number.isNaN(parsedDays) ? 90 : parsedDays,
         saveToAccount: formData.get("saveToAccount") === "true",
         saveTickedDefault: formData.get("saveTickedDefault") === "true",
       },
@@ -209,7 +231,14 @@ function computeFromGuideRows(guide, inputsByCol) {
   };
 }
 
-function computeQuickFitRecommendation(guide, heightRaw, weightRaw, bodyShape, fitPref) {
+function computeQuickFitRecommendation(
+  guide,
+  heightRaw,
+  weightRaw,
+  bodyShape,
+  fitPref,
+  ageRange,
+) {
   const rows = guide.rows || [];
   const height = Number.parseFloat(heightRaw) || 165;
   const weight = Number.parseFloat(weightRaw) || 62;
@@ -218,6 +247,7 @@ function computeQuickFitRecommendation(guide, heightRaw, weightRaw, bodyShape, f
   if (bodyShape === "Slim") ratio -= 0.12;
   if (fitPref === "Loose") ratio += 0.12;
   if (fitPref === "Snug") ratio -= 0.12;
+  if (ageRange === "45 to 54" || ageRange === "55+") ratio += 0.04;
 
   const clamped = Math.max(0, Math.min(0.99, ratio));
   const idx =
@@ -250,11 +280,12 @@ export default function FitPage() {
   const [measurementsEnabled, setMeasurementsEnabled] = useState(
     guide.measurementsEnabled !== undefined ? guide.measurementsEnabled : true,
   );
-  const [askMeasurements, setAskMeasurements] = useState(
-    guide.askMeasurements?.length > 0
-      ? guide.askMeasurements
-      : chartMeasurements.slice(0, 2),
-  );
+  const [askMeasurements, setAskMeasurements] = useState(() => {
+    const validCols = (guide.askMeasurements || []).filter((col) =>
+      chartMeasurements.includes(col),
+    );
+    return validCols.length > 0 ? validCols : chartMeasurements.slice(0, 2);
+  });
 
   // Quick fit method
   const [quickFitEnabled, setQuickFitEnabled] = useState(
@@ -309,7 +340,9 @@ export default function FitPage() {
     guide.rows?.[Math.floor((guide.rows.length || 1) / 2)]?.size || "M",
   );
 
-  const [saveMySizeChecked, setSaveMySizeChecked] = useState(true);
+  const [saveMySizeChecked, setSaveMySizeChecked] = useState(
+    Boolean(guide.saveTickedDefault),
+  );
   const [recommendation, setRecommendation] = useState(() =>
     computeFromGuideRows(guide, simInputs),
   );
@@ -322,6 +355,21 @@ export default function FitPage() {
     () => brands.filter((brand) => brand.selected),
     [brands],
   );
+
+  useEffect(() => {
+    if (
+      selectedBrands.length > 0 &&
+      !selectedBrands.some((brand) => brand.name === selectedBrandName)
+    ) {
+      setSelectedBrandName(selectedBrands[0].name);
+    }
+  }, [selectedBrands, selectedBrandName]);
+
+  useEffect(() => {
+    if (fetcher.data?.error) {
+      shopify?.toast?.show(fetcher.data.error);
+    }
+  }, [fetcher.data, shopify]);
 
   const filteredBrands = useMemo(() => {
     const query = brandSearch.trim().toLowerCase();
@@ -378,13 +426,31 @@ export default function FitPage() {
           weightInput,
           bodyShapeInput,
           fitPreferenceInput,
+          ageInput,
         ),
       );
     } else {
+      const rows = guide.rows || [];
+      const activeBrand =
+        selectedBrands.find((b) => b.name === selectedBrandName)?.name ||
+        selectedBrands[0]?.name ||
+        selectedBrandName;
+      const idx = Math.max(
+        0,
+        rows.findIndex((r) => r.size === selectedBrandSize),
+      );
+      const offset = BRAND_FIT_OFFSETS[activeBrand] ?? 0;
+      const targetIdx = Math.max(0, Math.min(rows.length - 1, idx + offset));
+      const targetSize = rows[targetIdx]?.size || selectedBrandSize;
       setRecommendation({
-        size: selectedBrandSize,
+        size: targetSize,
         confidence: "High confidence",
-        note: `Matched from ${selectedBrandName} size ${selectedBrandSize} on ${guide.title}.`,
+        note:
+          offset < 0
+            ? `${activeBrand} runs smaller — matched ${targetSize} on ${guide.title}.`
+            : offset > 0
+              ? `${activeBrand} runs relaxed — matched ${targetSize} on ${guide.title}.`
+              : `Matched from ${activeBrand} size ${selectedBrandSize} on ${guide.title}.`,
       });
     }
   };

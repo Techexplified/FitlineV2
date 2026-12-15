@@ -344,7 +344,7 @@ export async function createShopifySubscription(
 }
 
 export async function cancelShopifySubscription(admin, subscriptionId) {
-  if (!subscriptionId) return null;
+  if (!subscriptionId) return { cancelled: true };
   try {
     const response = await admin.graphql(
       `#graphql
@@ -365,9 +365,23 @@ export async function cancelShopifySubscription(admin, subscriptionId) {
       },
     );
     const json = await response.json();
-    return json?.data?.appSubscriptionCancel?.appSubscription || null;
-  } catch {
-    return null;
+    const userErrors = json?.data?.appSubscriptionCancel?.userErrors || [];
+    if (userErrors.length > 0) {
+      return {
+        cancelled: false,
+        error: userErrors.map((e) => e.message).join(", "),
+      };
+    }
+    const appSub = json?.data?.appSubscriptionCancel?.appSubscription;
+    if (!appSub) {
+      return { cancelled: false, error: "Could not cancel Shopify subscription." };
+    }
+    return { cancelled: true, appSubscription: appSub };
+  } catch (error) {
+    return {
+      cancelled: false,
+      error: error?.message || "Failed to cancel Shopify subscription.",
+    };
   }
 }
 
@@ -382,55 +396,76 @@ export async function getShopifyOrderAnalytics(admin, sinceDate) {
   };
 
   try {
-    const response = await admin.graphql(
-      `#graphql
-      query FitlineAnalyticsOrders($query: String!) {
-        shop {
-          currencyCode
-        }
-        orders(first: 100, query: $query, sortKey: CREATED_AT, reverse: true) {
-          nodes {
-            id
-            createdAt
-            lineItems(first: 50) {
-              nodes {
-                id
-                quantity
-                originalTotalSet {
-                  shopMoney {
-                    amount
+    let currencyCode = "USD";
+    const orders = [];
+    let afterCursor = null;
+    const MAX_PAGES = 10;
+
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const response = await admin.graphql(
+        `#graphql
+        query FitlineAnalyticsOrders($query: String!, $after: String) {
+          shop {
+            currencyCode
+          }
+          orders(first: 100, after: $after, query: $query, sortKey: CREATED_AT, reverse: true) {
+            pageInfo {
+              hasNextPage
+              endCursor
+            }
+            nodes {
+              id
+              createdAt
+              lineItems(first: 50) {
+                nodes {
+                  id
+                  quantity
+                  originalTotalSet {
+                    shopMoney {
+                      amount
+                    }
+                  }
+                  customAttributes {
+                    key
+                    value
                   }
                 }
-                customAttributes {
-                  key
-                  value
-                }
               }
-            }
-            refunds(first: 20) {
-              refundLineItems(first: 50) {
-                nodes {
-                  quantity
-                  restockType
-                  lineItem {
-                    id
+              refunds(first: 20) {
+                refundLineItems(first: 50) {
+                  nodes {
+                    quantity
+                    restockType
+                    lineItem {
+                      id
+                    }
                   }
                 }
               }
             }
           }
-        }
-      }`,
-      {
-        variables: {
-          query: `created_at:>=${iso}`,
+        }`,
+        {
+          variables: {
+            query: `created_at:>=${iso}`,
+            after: afterCursor,
+          },
         },
-      },
-    );
+      );
 
-    const json = await response.json();
-    const currencyCode = json?.data?.shop?.currencyCode || "USD";
-    const orders = json?.data?.orders?.nodes || [];
+      const json = await response.json();
+      if (page === 0) {
+        currencyCode = json?.data?.shop?.currencyCode || "USD";
+      }
+      const orderPage = json?.data?.orders;
+      const nodes = orderPage?.nodes || [];
+      orders.push(...nodes);
+
+      if (!orderPage?.pageInfo?.hasNextPage || !orderPage?.pageInfo?.endCursor) {
+        break;
+      }
+      afterCursor = orderPage.pageInfo.endCursor;
+    }
 
     let fitlineOrdersCount = 0;
     let fitlineSalesAmount = 0;
@@ -593,6 +628,9 @@ export async function uploadImageToShopifyFiles(
     );
 
     const stagedJson = await stagedRes.json();
+    if (stagedJson?.data?.stagedUploadsCreate?.userErrors?.length > 0) {
+      return null;
+    }
     const target = stagedJson?.data?.stagedUploadsCreate?.stagedTargets?.[0];
     if (!target?.url || !target?.resourceUrl) {
       return null;
@@ -648,21 +686,25 @@ export async function uploadImageToShopifyFiles(
     );
 
     const fileJson = await fileRes.json();
+    if (fileJson?.data?.fileCreate?.userErrors?.length > 0) {
+      return null;
+    }
     const createdFile = fileJson?.data?.fileCreate?.files?.[0];
     if (createdFile?.image?.url) {
       return createdFile.image.url;
     }
 
     const fileId = createdFile?.id;
-    if (!fileId) return target.resourceUrl;
+    if (!fileId) return null;
 
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 650));
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 700));
       const pollRes = await admin.graphql(
         `#graphql
         query FitlinePollFile($id: ID!) {
           node(id: $id) {
             ... on MediaImage {
+              fileStatus
               image {
                 url
               }
@@ -674,9 +716,10 @@ export async function uploadImageToShopifyFiles(
       const pollJson = await pollRes.json();
       const cdnUrl = pollJson?.data?.node?.image?.url;
       if (cdnUrl) return cdnUrl;
+      if (pollJson?.data?.node?.fileStatus === "FAILED") return null;
     }
 
-    return target.resourceUrl;
+    return null;
   } catch {
     return null;
   }

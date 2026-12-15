@@ -259,6 +259,136 @@ export const INITIAL_BRANDS = [
   { id: "shein", name: "Shein", selected: false },
 ];
 
+// Positive offset means this brand runs smaller than standard (need to size up less when converting from it),
+// negative offset means this brand runs larger/relaxed. Used to shift recommended row index.
+export const BRAND_FIT_OFFSETS = {
+  Zara: -1,
+  Mango: -1,
+  Shein: -1,
+  ASOS: 0,
+  Uniqlo: 0,
+  Nike: 0,
+  Adidas: 0,
+  "H&M": 1,
+  Gap: 1,
+  "Levi's": 0,
+};
+
+function makeDiagramDataUrl(svgInner) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 150" fill="none">${svgInner}</svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+export const DIAGRAM_LIBRARY = [
+  {
+    id: "apparel-measure",
+    title: "Tops & Tees",
+    subtitle: "Chest · Waist · Length",
+    templateId: "apparel",
+    url: makeDiagramDataUrl(
+      '<rect width="260" height="150" rx="10" fill="#F8FAFC"/>' +
+        '<path d="M90 28L70 42L79 60L92 52V122H168V52L181 60L190 42L170 28C163 36 149 41 130 41C111 41 97 36 90 28Z" fill="#FFFFFF" stroke="#1E293B" stroke-width="2" stroke-linejoin="round"/>' +
+        '<line x1="92" y1="68" x2="168" y2="68" stroke="#2563EB" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<line x1="92" y1="96" x2="168" y2="96" stroke="#0EA5E9" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<line x1="184" y1="30" x2="184" y2="122" stroke="#64748B" stroke-width="1.6" stroke-dasharray="3 3"/>' +
+        '<circle cx="130" cy="68" r="9" fill="#2563EB"/><text x="130" y="71.5" font-family="sans-serif" font-size="10" font-weight="700" fill="#FFF" text-anchor="middle">A</text>' +
+        '<circle cx="130" cy="96" r="9" fill="#0EA5E9"/><text x="130" y="99.5" font-family="sans-serif" font-size="10" font-weight="700" fill="#FFF" text-anchor="middle">B</text>' +
+        '<circle cx="184" cy="76" r="9" fill="#475569"/><text x="184" y="79.5" font-family="sans-serif" font-size="10" font-weight="700" fill="#FFF" text-anchor="middle">C</text>' +
+        '<text x="16" y="138" font-family="sans-serif" font-size="10" fill="#475569">A: Chest   B: Waist   C: Length</text>',
+    ),
+  },
+  {
+    id: "bottoms-measure",
+    title: "Pants & Jeans",
+    subtitle: "Waist · Hip · Inseam",
+    templateId: "apparel",
+    url: makeDiagramDataUrl(
+      '<rect width="260" height="150" rx="10" fill="#F8FAFC"/>' +
+        '<path d="M96 24H164L172 122H142L130 68L118 122H88L96 24Z" fill="#FFFFFF" stroke="#1E293B" stroke-width="2" stroke-linejoin="round"/>' +
+        '<line x1="96" y1="32" x2="164" y2="32" stroke="#2563EB" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<line x1="92" y1="54" x2="168" y2="54" stroke="#0EA5E9" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<line x1="138" y1="70" x2="145" y2="122" stroke="#64748B" stroke-width="1.8" stroke-dasharray="3 3"/>' +
+        '<circle cx="130" cy="32" r="9" fill="#2563EB"/><text x="130" y="35.5" font-family="sans-serif" font-size="10" font-weight="700" fill="#FFF" text-anchor="middle">A</text>' +
+        '<circle cx="130" cy="54" r="9" fill="#0EA5E9"/><text x="130" y="57.5" font-family="sans-serif" font-size="10" font-weight="700" fill="#FFF" text-anchor="middle">B</text>' +
+        '<circle cx="152" cy="96" r="9" fill="#475569"/><text x="152" y="99.5" font-family="sans-serif" font-size="10" font-weight="700" fill="#FFF" text-anchor="middle">C</text>' +
+        '<text x="16" y="138" font-family="sans-serif" font-size="10" fill="#475569">A: Waist   B: Hip   C: Inseam</text>',
+    ),
+  },
+  {
+    id: "dresses-measure",
+    title: "Dresses",
+    subtitle: "Bust · Waist · Length",
+    templateId: "dresses",
+    url: makeDiagramDataUrl(
+      '<rect width="260" height="150" rx="10" fill="#F8FAFC"/>' +
+        '<path d="M104 22L94 56L76 122H184L166 56L156 22C149 28 140 31 130 31C120 31 111 28 104 22Z" fill="#FFFFFF" stroke="#1E293B" stroke-width="2" stroke-linejoin="round"/>' +
+        '<line x1="97" y1="45" x2="163" y2="45" stroke="#2563EB" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<line x1="94" y1="64" x2="166" y2="64" stroke="#0EA5E9" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<line x1="192" y1="24" x2="192" y2="122" stroke="#64748B" stroke-width="1.6" stroke-dasharray="3 3"/>' +
+        '<circle cx="130" cy="45" r="9" fill="#2563EB"/><text x="130" y="48.5" font-family="sans-serif" font-size="10" font-weight="700" fill="#FFF" text-anchor="middle">A</text>' +
+        '<circle cx="130" cy="64" r="9" fill="#0EA5E9"/><text x="130" y="67.5" font-family="sans-serif" font-size="10" font-weight="700" fill="#FFF" text-anchor="middle">B</text>' +
+        '<circle cx="192" cy="74" r="9" fill="#475569"/><text x="192" y="77.5" font-family="sans-serif" font-size="10" font-weight="700" fill="#FFF" text-anchor="middle">C</text>' +
+        '<text x="16" y="138" font-family="sans-serif" font-size="10" fill="#475569">A: Bust   B: Waist   C: Length</text>',
+    ),
+  },
+  {
+    id: "footwear-measure",
+    title: "Footwear",
+    subtitle: "Heel to toe length",
+    templateId: "footwear",
+    url: makeDiagramDataUrl(
+      '<rect width="260" height="150" rx="10" fill="#F8FAFC"/>' +
+        '<path d="M58 96C52 82 60 58 84 54C102 51 116 62 142 64C172 67 204 72 206 90C208 106 184 110 144 110C106 110 66 112 58 96Z" fill="#FFFFFF" stroke="#1E293B" stroke-width="2" stroke-linejoin="round"/>' +
+        '<line x1="56" y1="122" x2="206" y2="122" stroke="#2563EB" stroke-width="2"/>' +
+        '<line x1="56" y1="115" x2="56" y2="128" stroke="#2563EB" stroke-width="2"/>' +
+        '<line x1="206" y1="115" x2="206" y2="128" stroke="#2563EB" stroke-width="2"/>' +
+        '<circle cx="131" cy="122" r="9" fill="#2563EB"/><text x="131" y="125.5" font-family="sans-serif" font-size="10" font-weight="700" fill="#FFF" text-anchor="middle">A</text>' +
+        '<text x="130" y="34" font-family="sans-serif" font-size="11" font-weight="600" fill="#1E293B" text-anchor="middle">Measure heel to longest toe</text>' +
+        '<text x="130" y="142" font-family="sans-serif" font-size="10" fill="#475569" text-anchor="middle">A: Foot length (stand flat on paper)</text>',
+    ),
+  },
+  {
+    id: "outerwear-measure",
+    title: "Hoodies & Jackets",
+    subtitle: "Chest · Sleeve · Length",
+    templateId: "apparel",
+    url: makeDiagramDataUrl(
+      '<rect width="260" height="150" rx="10" fill="#F8FAFC"/>' +
+        '<path d="M98 28L56 54L68 106L88 98V122H172V98L192 106L204 54L162 28L148 20H112L98 28Z" fill="#FFFFFF" stroke="#1E293B" stroke-width="2" stroke-linejoin="round"/>' +
+        '<line x1="88" y1="68" x2="172" y2="68" stroke="#2563EB" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<line x1="162" y1="28" x2="198" y2="100" stroke="#0EA5E9" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<circle cx="130" cy="68" r="9" fill="#2563EB"/><text x="130" y="71.5" font-family="sans-serif" font-size="10" font-weight="700" fill="#FFF" text-anchor="middle">A</text>' +
+        '<circle cx="182" cy="66" r="9" fill="#0EA5E9"/><text x="182" y="69.5" font-family="sans-serif" font-size="10" font-weight="700" fill="#FFF" text-anchor="middle">B</text>' +
+        '<text x="16" y="138" font-family="sans-serif" font-size="10" fill="#475569">A: Chest width   B: Sleeve length</text>',
+    ),
+  },
+  {
+    id: "body-measure",
+    title: "Body Measurements",
+    subtitle: "Bust / Chest · Waist · Hips",
+    templateId: "apparel",
+    url: makeDiagramDataUrl(
+      '<rect width="260" height="150" rx="10" fill="#F8FAFC"/>' +
+        '<circle cx="130" cy="24" r="10" fill="#FFFFFF" stroke="#1E293B" stroke-width="2"/>' +
+        '<path d="M104 42C112 37 148 37 156 42L164 78H150L154 124H106L110 78H96L104 42Z" fill="#FFFFFF" stroke="#1E293B" stroke-width="2" stroke-linejoin="round"/>' +
+        '<line x1="102" y1="54" x2="158" y2="54" stroke="#2563EB" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<line x1="108" y1="73" x2="152" y2="73" stroke="#0EA5E9" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<line x1="105" y1="94" x2="155" y2="94" stroke="#64748B" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<circle cx="130" cy="54" r="8" fill="#2563EB"/><text x="130" y="57" font-family="sans-serif" font-size="9.5" font-weight="700" fill="#FFF" text-anchor="middle">A</text>' +
+        '<circle cx="130" cy="73" r="8" fill="#0EA5E9"/><text x="130" y="76" font-family="sans-serif" font-size="9.5" font-weight="700" fill="#FFF" text-anchor="middle">B</text>' +
+        '<circle cx="130" cy="94" r="8" fill="#475569"/><text x="130" y="97" font-family="sans-serif" font-size="9.5" font-weight="700" fill="#FFF" text-anchor="middle">C</text>' +
+        '<text x="16" y="140" font-family="sans-serif" font-size="10" fill="#475569">A: Chest   B: Natural waist   C: Hips</text>',
+    ),
+  },
+];
+
+export function getDefaultDiagramUrl(templateId) {
+  return (
+    DIAGRAM_LIBRARY.find((item) => item.templateId === templateId)?.url ||
+    DIAGRAM_LIBRARY[0].url
+  );
+}
+
 export const PLAN_CONFIG = {
   free: {
     id: "free",

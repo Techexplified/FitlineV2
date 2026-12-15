@@ -58,7 +58,9 @@ export const loader = async ({ request }) => {
     guide.primaryColor === "#2563EB" &&
     guide.textColor === "#1E3A5F" &&
     guide.tableStyle === "plain" &&
-    guide.corners === "soft";
+    guide.corners === "soft" &&
+    (guide.fontFamily || "inherit") === "inherit" &&
+    !String(guide.customCss || "").trim();
 
   const activeMethods = [];
   if (guide.measurementsEnabled) activeMethods.push("Measurements");
@@ -104,7 +106,7 @@ export const loader = async ({ request }) => {
     },
     {
       label: "SIZE FINDER",
-      primary: guide.fitEnabled ? "On" : "Off",
+      primary: guide.fitEnabled && activeMethods.length > 0 ? "On" : "Off",
       secondary:
         guide.fitEnabled && activeMethods.length > 0
           ? activeMethods.join(", ")

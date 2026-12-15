@@ -29,7 +29,13 @@ export const loader = async ({ request }) => {
     listPublishedGuides(session.shop),
   ]);
 
-  const topCount = Math.max(funnelMetrics.opened, orderMetrics.fitlineOrdersCount);
+  const topCount = Math.max(
+    funnelMetrics.opened,
+    funnelMetrics.started,
+    funnelMetrics.recommended,
+    funnelMetrics.addedToCart,
+    orderMetrics.fitlineOrdersCount,
+  );
   const pct = (val) =>
     topCount > 0 ? Math.min(100, Math.round((val / topCount) * 100)) : 0;
 
@@ -37,7 +43,7 @@ export const loader = async ({ request }) => {
     {
       label: "Opened the size guide",
       count: funnelMetrics.opened,
-      percent: funnelMetrics.opened > 0 ? 100 : 0,
+      percent: pct(funnelMetrics.opened),
       color: "#141414",
       topInset: 0,
       bottomInset: 6,

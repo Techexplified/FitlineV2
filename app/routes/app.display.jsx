@@ -3,7 +3,7 @@ import { redirect, useFetcher, useLoaderData, useNavigate } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 import { authenticate } from "../shopify.server";
-import { PLAN_CONFIG } from "../lib/fitline-constants";
+import { getDefaultDiagramUrl, PLAN_CONFIG } from "../lib/fitline-constants";
 import {
   getShopContext,
   getStoreLocales,
@@ -92,13 +92,15 @@ export const action = async ({ request }) => {
   const guideId = String(formData.get("guideId") || "");
 
   if (guideId) {
+    const rawPrimary = String(formData.get("primaryColor") || "#2563EB");
+    const rawText = String(formData.get("textColor") || "#1E3A5F");
     await prisma.sizeGuide.updateMany({
       where: { id: guideId, shop: session.shop },
       data: {
         placement: String(formData.get("placement") || "popup"),
         buttonLabel: String(formData.get("buttonLabel") || "Size guide"),
-        primaryColor: String(formData.get("primaryColor") || "#2563EB"),
-        textColor: String(formData.get("textColor") || "#1E3A5F"),
+        primaryColor: isValidHexColor(rawPrimary) ? rawPrimary : "#2563EB",
+        textColor: isValidHexColor(rawText) ? rawText : "#1E3A5F",
         fontFamily: String(formData.get("fontFamily") || "inherit"),
         tableStyle: String(formData.get("tableStyle") || "plain"),
         corners: String(formData.get("corners") || "soft"),
@@ -1023,7 +1025,17 @@ export default function DisplayPage() {
 
               {previewTab === "measure" && (
                 <div className={styles.previewHowToBox}>
-                  {guide.imageCaption || "How to measure guide preview"}
+                  <img
+                    src={guide.imageUrl || getDefaultDiagramUrl(guide.templateId)}
+                    alt="How to measure"
+                    style={{
+                      maxWidth: "100%",
+                      maxHeight: 120,
+                      borderRadius: 6,
+                      marginBottom: 8,
+                    }}
+                  />
+                  <div>{guide.imageCaption || "How to measure guide preview"}</div>
                 </div>
               )}
 
