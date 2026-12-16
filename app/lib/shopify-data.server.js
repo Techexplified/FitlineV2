@@ -89,7 +89,8 @@ export async function getShopContext(admin, shop) {
       themeEmbedEnabled,
       themeEditorUrl,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof Response) throw error;
     return {
       shopName: storeSubdomain,
       myshopifyDomain: shop,
@@ -188,7 +189,8 @@ export async function getStoreProducts(admin, limit = 100) {
       totalCount: totalCount || products.length,
       products,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof Response) throw error;
     return {
       totalCount: 0,
       products: [],
@@ -219,7 +221,8 @@ export async function getStoreLocales(admin) {
         published: Boolean(loc.published),
       }));
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof Response) throw error;
     // fallback handled below
   }
   return [{ locale: "en", name: "English", primary: true, published: true }];
@@ -256,7 +259,8 @@ export async function getActiveShopifySubscriptions(admin) {
     );
     const json = await response.json();
     return json?.data?.currentAppInstallation?.activeSubscriptions || [];
-  } catch {
+  } catch (error) {
+    if (error instanceof Response) throw error;
     return [];
   }
 }
@@ -294,7 +298,8 @@ export async function createShopifySubscription(
     isPartnerDevStore = Boolean(
       shopPlanJson?.data?.shop?.plan?.partnerDevelopment,
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof Response) throw error;
     isPartnerDevStore = false;
   }
 
@@ -399,6 +404,7 @@ export async function cancelShopifySubscription(admin, subscriptionId) {
     }
     return { cancelled: true, appSubscription: appSub };
   } catch (error) {
+    if (error instanceof Response) throw error;
     return {
       cancelled: false,
       error: error?.message || "Failed to cancel Shopify subscription.",
@@ -551,7 +557,8 @@ export async function getShopifyOrderAnalytics(admin, sinceDate) {
       fitlineReturnRate,
       baselineReturnRate,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof Response) throw error;
     return emptyResult;
   }
 }
@@ -604,7 +611,8 @@ export async function syncPublishedGuidesMetafield(admin, guides) {
         },
       },
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof Response) throw error;
     // Non-fatal sync
   }
 }
@@ -741,7 +749,8 @@ export async function uploadImageToShopifyFiles(
     }
 
     return null;
-  } catch {
+  } catch (error) {
+    if (error instanceof Response) throw error;
     return null;
   }
 }
