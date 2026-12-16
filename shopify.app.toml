@@ -14,6 +14,9 @@ url = "https://fitline-v2.vercel.app/api/proxy"
 subpath = "fitline"
 prefix = "apps"
 
+[network_access]
+allowed_sources = [ "https://fonts.googleapis.com", "https://fonts.gstatic.com" ]
+
 [webhooks]
 api_version = "2027-01"
 
