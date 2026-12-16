@@ -849,7 +849,13 @@ export default function FitPage() {
                       className={`${styles.switchButton} ${
                         saveTickedByDefault ? styles.switchButtonOn : ""
                       }`}
-                      onClick={() => setSaveTickedByDefault((prev) => !prev)}
+                      onClick={() =>
+                        setSaveTickedByDefault((prev) => {
+                          const next = !prev;
+                          setSaveMySizeChecked(next);
+                          return next;
+                        })
+                      }
                     >
                       <span
                         className={`${styles.switchThumb} ${
@@ -1127,17 +1133,19 @@ export default function FitPage() {
                     </span>
                   </div>
                   <p className={styles.resultNote}>{recommendation.note}</p>
-                  <label className={styles.resultSaveCheck}>
-                    <input
-                      type="checkbox"
-                      className={styles.checkboxInput}
-                      checked={saveMySizeChecked}
-                      onChange={(event) =>
-                        setSaveMySizeChecked(event.target.checked)
-                      }
-                    />
-                    <span>Save my size for other products</span>
-                  </label>
+                  {rememberEnabled && saveTickedByDefault && (
+                    <label className={styles.resultSaveCheck}>
+                      <input
+                        type="checkbox"
+                        className={styles.checkboxInput}
+                        checked={saveMySizeChecked}
+                        onChange={(event) =>
+                          setSaveMySizeChecked(event.target.checked)
+                        }
+                      />
+                      <span>Save my size for other products</span>
+                    </label>
+                  )}
                 </div>
               </div>
 

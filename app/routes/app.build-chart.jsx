@@ -7,7 +7,9 @@ import { authenticate } from "../shopify.server";
 import {
   DIAGRAM_LIBRARY,
   getDefaultDiagramUrl,
+  getIntlSizesForRow,
   INTERNATIONAL_COUNTRIES,
+  populateRowIntl,
   recommendRowByMeasurements,
   safeJsonParse,
   TEMPLATES,
@@ -30,35 +32,6 @@ const WIZARD_STEPS = [
   { number: 2, label: "Chart" },
   { number: 3, label: "Display" },
   { number: 4, label: "Fit" },
-];
-
-const INITIAL_IMAGE_IMPORT_COLUMNS = ["Chest", "Waist", "Length"];
-
-const INITIAL_IMAGE_IMPORT_ROWS = [
-  {
-    id: "imp-1",
-    size: "S",
-    values: { Chest: "91 to 96", Waist: "76", Length: "69" },
-    uncertain: {},
-  },
-  {
-    id: "imp-2",
-    size: "M",
-    values: { Chest: "96 to 101", Waist: "81", Length: "72" },
-    uncertain: { Chest: true },
-  },
-  {
-    id: "imp-3",
-    size: "L",
-    values: { Chest: "101 to 106", Waist: "86", Length: "74" },
-    uncertain: { Length: true },
-  },
-  {
-    id: "imp-4",
-    size: "XL",
-    values: { Chest: "106 to 112", Waist: "91", Length: "76" },
-    uncertain: {},
-  },
 ];
 
 export const loader = async ({ request }) => {
@@ -214,10 +187,11 @@ function parseCsvText(text) {
     measureHeaders.forEach((h, i) => {
       values[h] = cells[i + 1] || "";
     });
+    const sizeLabel = cells[0] || `Size ${idx + 1}`;
     return {
       id: `csv-${idx}-${Date.now()}`,
-      size: cells[0] || `Size ${idx + 1}`,
-      intl: { US: "-", UK: "-", EU: "-", IN: "-", JP: "-", AU: "-" },
+      size: sizeLabel,
+      intl: getIntlSizesForRow("apparel", sizeLabel, idx),
       values,
     };
   });
@@ -465,7 +439,11 @@ export default function BuildChartPage() {
     guide.templateId || "apparel",
   );
   const [measurements, setMeasurements] = useState(guide.measurements);
-  const [rows, setRows] = useState(guide.rows);
+  const [rows, setRows] = useState(() =>
+    (guide.rows || []).map((row, idx) =>
+      populateRowIntl(row, guide.templateId || "apparel", idx),
+    ),
+  );
   const [unit, setUnit] = useState(guide.unit || "cm");
 
   const [activeCountries, setActiveCountries] = useState(
@@ -488,30 +466,38 @@ export default function BuildChartPage() {
   // Modal state for "Build chart from an image" & "Diagram library"
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
   const [isLibraryModalOpen, setIsLibraryModalOpen] = useState(false);
-  const [importColumns, setImportColumns] = useState(
-    INITIAL_IMAGE_IMPORT_COLUMNS,
-  );
+  const [importColumns, setImportColumns] = useState([]);
   const [importUnit, setImportUnit] = useState("cm");
-  const [importRows, setImportRows] = useState(INITIAL_IMAGE_IMPORT_ROWS);
+  const [importRows, setImportRows] = useState([]);
+  const [importError, setImportError] = useState("");
   const [importedFileMeta, setImportedFileMeta] = useState({
-    name: "size-chart-tees.jpg",
-    sizeLabel: "1.2 MB",
+    name: "",
+    sizeLabel: "",
     previewUrl: null,
   });
 
   useEffect(() => {
     if (importFetcher.data?.extracted) {
       const ext = importFetcher.data.extracted;
+      if (!ext.hasSizeChart || !ext.rows?.length || !ext.columns?.length) {
+        const message =
+          ext.errorMessage ||
+          "This image does not contain sizes or a size chart.";
+        setImportColumns([]);
+        setImportRows([]);
+        setImportError(message);
+        shopify?.toast?.show(message);
+        return;
+      }
       setImportColumns(ext.columns);
       setImportUnit(ext.unit || "cm");
       setImportRows(ext.rows);
-      shopify?.toast?.show(
-        ext.usedFallback
-          ? "Loaded sample table (set GEMINI_API_KEY or OPENAI_API_KEY for live image OCR)"
-          : "Chart extracted from uploaded image",
-      );
-    }
-    if (importFetcher.data?.error) {
+      setImportError("");
+      shopify?.toast?.show("Size chart extracted from image");
+    } else if (importFetcher.data?.error) {
+      setImportColumns([]);
+      setImportRows([]);
+      setImportError(importFetcher.data.error);
       shopify?.toast?.show(importFetcher.data.error);
     }
   }, [importFetcher.data, shopify]);
@@ -596,15 +582,18 @@ export default function BuildChartPage() {
     measurements.forEach((m) => {
       nextValues[m] = "";
     });
-    setRows((prev) => [
-      ...prev,
-      {
-        id: `size-${Date.now()}`,
-        size: `Size ${prev.length + 1}`,
-        intl: { US: "-", UK: "-", EU: "-", IN: "-", JP: "-", AU: "-" },
-        values: nextValues,
-      },
-    ]);
+    setRows((prev) => {
+      const nextLabel = `Size ${prev.length + 1}`;
+      return [
+        ...prev,
+        {
+          id: `size-${Date.now()}`,
+          size: nextLabel,
+          intl: getIntlSizesForRow(selectedTemplateId, nextLabel, prev.length),
+          values: nextValues,
+        },
+      ];
+    });
   };
 
   const handleAddMeasurement = () => {
@@ -624,16 +613,26 @@ export default function BuildChartPage() {
   };
 
   const handleToggleCountry = (code) => {
+    const isAdding = !activeCountries.includes(code);
     setActiveCountries((prev) => {
       if (prev.includes(code)) {
         return prev.filter((item) => item !== code);
       }
       return [...prev, code];
     });
+    if (isAdding) {
+      setRows((prevRows) =>
+        prevRows.map((row, idx) =>
+          populateRowIntl(row, selectedTemplateId, idx),
+        ),
+      );
+    }
   };
 
   const handleCsvFileUpload = (event) => {
-    const file = event.target.files?.[0];
+    const input = event.target;
+    const file = input.files?.[0];
+    input.value = "";
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
@@ -643,7 +642,11 @@ export default function BuildChartPage() {
         return;
       }
       setMeasurements(parsed.measurements);
-      setRows(parsed.rows);
+      setRows(
+        parsed.rows.map((row, idx) =>
+          populateRowIntl(row, selectedTemplateId, idx),
+        ),
+      );
       shopify?.toast?.show(`Imported ${parsed.rows.length} rows from ${file.name}`);
     };
     reader.readAsText(file);
@@ -710,15 +713,15 @@ export default function BuildChartPage() {
   };
 
   const openImageModal = () => {
-    setImportColumns(INITIAL_IMAGE_IMPORT_COLUMNS);
+    setImportColumns([]);
     setImportUnit("cm");
-    setImportRows(
-      INITIAL_IMAGE_IMPORT_ROWS.map((row) => ({
-        ...row,
-        values: { ...row.values },
-        uncertain: { ...row.uncertain },
-      })),
-    );
+    setImportRows([]);
+    setImportError("");
+    setImportedFileMeta({
+      name: "",
+      sizeLabel: "",
+      previewUrl: null,
+    });
     setIsImageModalOpen(true);
   };
 
@@ -739,8 +742,14 @@ export default function BuildChartPage() {
   };
 
   const handlePickAnotherImage = (event) => {
-    const file = event.target.files?.[0];
+    const input = event.target;
+    const file = input.files?.[0];
+    input.value = "";
     if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      shopify?.toast?.show("Please pick an image smaller than 10 MB.");
+      return;
+    }
     const sizeInMb = (file.size / (1024 * 1024)).toFixed(1);
     const objectUrl = URL.createObjectURL(file);
     setImportedFileMeta({
@@ -748,22 +757,60 @@ export default function BuildChartPage() {
       sizeLabel: `${sizeInMb === "0.0" ? "0.1" : sizeInMb} MB`,
       previewUrl: objectUrl,
     });
+    setImportColumns([]);
+    setImportRows([]);
+    setImportError("");
+
+    const submitImageDataUrl = (dataUrl) => {
+      importFetcher.submit(
+        {
+          intent: "extract-image",
+          imageDataUrl: dataUrl,
+        },
+        { method: "POST" },
+      );
+    };
+
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === "string") {
-        importFetcher.submit(
-          {
-            intent: "extract-image",
-            imageDataUrl: reader.result,
-          },
-          { method: "POST" },
-        );
+      if (typeof reader.result !== "string") return;
+      const rawDataUrl = reader.result;
+      if (file.size <= 1.2 * 1024 * 1024) {
+        submitImageDataUrl(rawDataUrl);
+        return;
       }
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1400;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          submitImageDataUrl(rawDataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        submitImageDataUrl(canvas.toDataURL("image/jpeg", 0.88));
+      };
+      img.onerror = () => submitImageDataUrl(rawDataUrl);
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
   };
 
   const handleUseImportedChart = () => {
+    if (
+      importFetcher.state !== "idle" ||
+      importError ||
+      importColumns.length === 0 ||
+      importRows.length === 0
+    ) {
+      shopify?.toast?.show("This image does not contain sizes to import");
+      return;
+    }
+
     importFetcher.submit(
       { intent: "record-image-import" },
       { method: "POST" },
@@ -773,16 +820,9 @@ export default function BuildChartPage() {
     setUnit(importUnit === "inches" ? "inches" : "cm");
     setRows(
       importRows.map((row, idx) => ({
-        id: `imported-${idx}`,
+        id: `imported-${idx}-${Date.now()}`,
         size: row.size,
-        intl: {
-          US: String((idx + 2) * 2),
-          UK: String((idx + 4) * 2),
-          EU: String(36 + idx * 2),
-          IN: String(36 + idx * 2),
-          JP: String(7 + idx * 2),
-          AU: String((idx + 4) * 2),
-        },
+        intl: getIntlSizesForRow(selectedTemplateId, row.size, idx),
         values: { ...row.values },
       })),
     );
@@ -892,10 +932,20 @@ export default function BuildChartPage() {
             </button>
 
             <div className={styles.importBannerActions}>
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/*"
+                style={{ display: "none" }}
+                onChange={handlePickAnotherImage}
+              />
               <button
                 type="button"
                 className={styles.importButton}
-                onClick={openImageModal}
+                onClick={() => {
+                  openImageModal();
+                  imageInputRef.current?.click();
+                }}
               >
                 <UploadIcon />
                 <span>Upload image</span>
@@ -1683,8 +1733,13 @@ export default function BuildChartPage() {
             <div className={styles.modalBody}>
               <div className={styles.modalInfoRow}>
                 <p className={styles.modalInfoText}>
-                  Check the table below. Grey cells are ones AI wasn&apos;t sure
-                  about.
+                  {importFetcher.state !== "idle"
+                    ? "Scanning your uploaded image for size chart rows..."
+                    : importError
+                      ? "No usable size chart detected in this image."
+                      : importRows.length === 0
+                        ? "Upload a clear photo or screenshot of a size chart table."
+                        : "Check the table below. Grey cells are ones AI wasn't sure about."}
                 </p>
               </div>
 
@@ -1726,96 +1781,123 @@ export default function BuildChartPage() {
                   )}
 
                   <p className={styles.imageFileCaption}>
-                    {importedFileMeta.name} · {importedFileMeta.sizeLabel}
+                    {importedFileMeta.previewUrl
+                      ? `${importedFileMeta.name} · ${importedFileMeta.sizeLabel}`
+                      : "No image uploaded yet"}
                   </p>
                 </div>
 
                 <div>
-                  <div className={styles.parsedTableCard}>
-                    <table className={styles.parsedTable}>
-                      <thead>
-                        <tr>
-                          <th>Size</th>
-                          {importColumns.map((col) => (
-                            <th key={col}>{col}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {importRows.map((row) => (
-                          <tr key={row.id}>
-                            <td>
-                              <input
-                                type="text"
-                                aria-label={`Imported size ${row.size}`}
-                                className={styles.parsedCellInput}
-                                value={row.size}
-                                onChange={(event) =>
-                                  handleImportCellChange(
-                                    row.id,
-                                    "size",
-                                    event.target.value,
-                                  )
-                                }
-                              />
-                            </td>
-                            {importColumns.map((col) => (
-                              <td
-                                key={col}
-                                className={
-                                  row.uncertain?.[col]
-                                    ? styles.parsedCellUncertain
-                                    : ""
-                                }
-                              >
-                                <input
-                                  type="text"
-                                  aria-label={`Imported ${row.size} ${col}`}
-                                  className={styles.parsedCellInput}
-                                  value={row.values?.[col] ?? ""}
-                                  onChange={(event) =>
-                                    handleImportCellChange(
-                                      row.id,
-                                      col,
-                                      event.target.value,
-                                    )
-                                  }
-                                />
-                              </td>
+                  {importFetcher.state !== "idle" ? (
+                    <div className={styles.parsedEmptyCard}>
+                      <p className={styles.parsedStatusTitle}>
+                        Scanning image for sizes...
+                      </p>
+                      <p className={styles.parsedStatusDesc}>
+                        Checking whether this image contains a size chart table.
+                      </p>
+                    </div>
+                  ) : importError ? (
+                    <div className={styles.parsedErrorCard} role="alert">
+                      <p className={styles.parsedErrorTitle}>
+                        Does not contain sizes
+                      </p>
+                      <p className={styles.parsedStatusDesc}>{importError}</p>
+                    </div>
+                  ) : importRows.length === 0 ? (
+                    <div className={styles.parsedEmptyCard}>
+                      <p className={styles.parsedStatusTitle}>
+                        Upload a size chart image
+                      </p>
+                      <p className={styles.parsedStatusDesc}>
+                        Pick a photo or screenshot of a size chart table. Non-chart images will be rejected.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className={styles.parsedTableCard}>
+                        <table className={styles.parsedTable}>
+                          <thead>
+                            <tr>
+                              <th>Size</th>
+                              {importColumns.map((col) => (
+                                <th key={col}>{col}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {importRows.map((row) => (
+                              <tr key={row.id}>
+                                <td>
+                                  <input
+                                    type="text"
+                                    aria-label={`Imported size ${row.size}`}
+                                    className={styles.parsedCellInput}
+                                    value={row.size}
+                                    onChange={(event) =>
+                                      handleImportCellChange(
+                                        row.id,
+                                        "size",
+                                        event.target.value,
+                                      )
+                                    }
+                                  />
+                                </td>
+                                {importColumns.map((col) => (
+                                  <td
+                                    key={col}
+                                    className={
+                                      row.uncertain?.[col]
+                                        ? styles.parsedCellUncertain
+                                        : ""
+                                    }
+                                  >
+                                    <input
+                                      type="text"
+                                      aria-label={`Imported ${row.size} ${col}`}
+                                      className={styles.parsedCellInput}
+                                      value={row.values?.[col] ?? ""}
+                                      onChange={(event) =>
+                                        handleImportCellChange(
+                                          row.id,
+                                          col,
+                                          event.target.value,
+                                        )
+                                      }
+                                    />
+                                  </td>
+                                ))}
+                              </tr>
                             ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                          </tbody>
+                        </table>
+                      </div>
 
-                  <p className={styles.parsedTableHint}>
-                    {importFetcher.state !== "idle"
-                      ? "Extracting table from image..."
-                      : `Click any cell to fix it. Units detected: ${importUnit === "inches" ? "in" : "cm"}`}
-                  </p>
+                      <p className={styles.parsedTableHint}>
+                        {`Click any cell to fix it. Units detected: ${importUnit === "inches" ? "in" : "cm"}`}
+                      </p>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
 
             <div className={styles.modalFooter}>
-              <input
-                ref={imageInputRef}
-                type="file"
-                accept="image/*"
-                style={{ display: "none" }}
-                onChange={handlePickAnotherImage}
-              />
               <button
                 type="button"
                 className={styles.secondaryModalButton}
                 onClick={() => imageInputRef.current?.click()}
               >
-                Try another image
+                {importedFileMeta.previewUrl ? "Try another image" : "Choose image"}
               </button>
               <button
                 type="button"
                 className={styles.primaryModalButton}
+                disabled={
+                  importFetcher.state !== "idle" ||
+                  Boolean(importError) ||
+                  importRows.length === 0
+                }
                 onClick={handleUseImportedChart}
               >
                 Use this chart

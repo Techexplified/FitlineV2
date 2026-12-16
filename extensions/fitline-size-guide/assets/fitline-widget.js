@@ -840,7 +840,7 @@
             currentReco = computeBrandSize();
           }
           savedSize = currentReco.size;
-          if (guide.rememberEnabled && saveSizeTicked) {
+          if (guide.rememberEnabled && guide.saveTickedDefault && saveSizeTicked) {
             writeSavedSize(shop, guideCategory, currentReco.size, guide.rememberDays);
           }
           syncSavedBadge();
@@ -876,7 +876,7 @@
           info.appendChild(heading);
           info.appendChild(note);
 
-          if (guide.rememberEnabled) {
+          if (guide.rememberEnabled && guide.saveTickedDefault) {
             const saveLbl = document.createElement("label");
             saveLbl.className = "fitline-save-check";
             const saveChk = document.createElement("input");
