@@ -7,7 +7,6 @@ import {
   FONT_OPTIONS,
   getDefaultDiagramUrl,
   getGoogleFontStylesheet,
-  PLAN_CONFIG,
   recommendRowByMeasurements,
 } from "../lib/fitline-constants";
 import {
@@ -61,7 +60,6 @@ export const loader = async ({ request }) => {
 
   const settings = await getOrCreateShopSettings(session.shop, shopContext);
   const guide = await getGuideByIdOrDraft(session.shop, guideIdParam, settings);
-  const planLimits = PLAN_CONFIG[settings.plan] || PLAN_CONFIG.free;
 
   const matchedProduct =
     (guide.selectionMode === "specific" &&
@@ -71,7 +69,6 @@ export const loader = async ({ request }) => {
 
   return {
     guide,
-    planLimits,
     storeLocales,
     storefrontHost: shopContext.storefrontUrl.replace(/^https?:\/\//, ""),
     previewProduct: matchedProduct || {

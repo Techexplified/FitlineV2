@@ -8,7 +8,6 @@ import {
   DIAGRAM_LIBRARY,
   getDefaultDiagramUrl,
   INTERNATIONAL_COUNTRIES,
-  PLAN_CONFIG,
   recommendRowByMeasurements,
   safeJsonParse,
   TEMPLATES,
@@ -73,7 +72,6 @@ export const loader = async ({ request }) => {
   ]);
   const settings = await getOrCreateShopSettings(session.shop, shopContext);
   const guide = await getGuideByIdOrDraft(session.shop, guideIdParam, settings);
-  const planLimits = PLAN_CONFIG[settings.plan] || PLAN_CONFIG.free;
 
   const matchedProduct =
     (guide.selectionMode === "specific" &&
@@ -83,8 +81,6 @@ export const loader = async ({ request }) => {
 
   return {
     guide,
-    planLimits,
-    aiImportsUsed: settings.aiImportsUsed,
     storefrontHost: shopContext.storefrontUrl.replace(/^https?:\/\//, ""),
     previewProduct: matchedProduct || {
       title: "Sample Product",
@@ -134,14 +130,6 @@ export const action = async ({ request }) => {
 
   if (intent === "record-image-import") {
     const settings = await getOrCreateShopSettings(session.shop);
-    const planLimits = PLAN_CONFIG[settings.plan] || PLAN_CONFIG.free;
-    if (settings.aiImportsUsed >= planLimits.maxAiImports) {
-      return {
-        ok: false,
-        error: "You have used all AI image imports on your current plan.",
-        aiImportsUsed: settings.aiImportsUsed,
-      };
-    }
     const updated = await updateShopSettings(session.shop, {
       aiImportsUsed: settings.aiImportsUsed + 1,
     });
@@ -473,9 +461,6 @@ export default function BuildChartPage() {
   const diagramUploadRef = useRef(null);
 
   const guide = loaderData.guide;
-  const planLimits = loaderData.planLimits;
-
-  const [aiImportsUsed, setAiImportsUsed] = useState(loaderData.aiImportsUsed);
   const [selectedTemplateId, setSelectedTemplateId] = useState(
     guide.templateId || "apparel",
   );
@@ -515,9 +500,6 @@ export default function BuildChartPage() {
   });
 
   useEffect(() => {
-    if (importFetcher.data?.aiImportsUsed != null) {
-      setAiImportsUsed(importFetcher.data.aiImportsUsed);
-    }
     if (importFetcher.data?.extracted) {
       const ext = importFetcher.data.extracted;
       setImportColumns(ext.columns);
@@ -610,12 +592,6 @@ export default function BuildChartPage() {
   };
 
   const handleAddSize = () => {
-    if (rows.length >= planLimits.maxSizes) {
-      shopify?.toast?.show(
-        `Upgrade from ${planLimits.name} to add more than ${planLimits.maxSizes} sizes`,
-      );
-      return;
-    }
     const nextValues = {};
     measurements.forEach((m) => {
       nextValues[m] = "";
@@ -652,12 +628,6 @@ export default function BuildChartPage() {
       if (prev.includes(code)) {
         return prev.filter((item) => item !== code);
       }
-      if (prev.length >= planLimits.maxIntlSystems) {
-        shopify?.toast?.show(
-          `${planLimits.name} plan supports up to ${planLimits.maxIntlSystems} international systems`,
-        );
-        return prev;
-      }
       return [...prev, code];
     });
   };
@@ -673,7 +643,7 @@ export default function BuildChartPage() {
         return;
       }
       setMeasurements(parsed.measurements);
-      setRows(parsed.rows.slice(0, planLimits.maxSizes));
+      setRows(parsed.rows);
       shopify?.toast?.show(`Imported ${parsed.rows.length} rows from ${file.name}`);
     };
     reader.readAsText(file);
@@ -794,11 +764,6 @@ export default function BuildChartPage() {
   };
 
   const handleUseImportedChart = () => {
-    if (aiImportsUsed >= planLimits.maxAiImports) {
-      shopify?.toast?.show("AI image import limit reached. Upgrade on Plans.");
-      return;
-    }
-
     importFetcher.submit(
       { intent: "record-image-import" },
       { method: "POST" },
@@ -807,7 +772,7 @@ export default function BuildChartPage() {
     setMeasurements([...importColumns]);
     setUnit(importUnit === "inches" ? "inches" : "cm");
     setRows(
-      importRows.slice(0, planLimits.maxSizes).map((row, idx) => ({
+      importRows.map((row, idx) => ({
         id: `imported-${idx}`,
         size: row.size,
         intl: {
@@ -843,7 +808,6 @@ export default function BuildChartPage() {
     );
   };
 
-  const importsLeft = Math.max(0, planLimits.maxAiImports - aiImportsUsed);
   const isSaving = fetcher.state !== "idle";
   const isUploadingDiagram = diagramFetcher.state !== "idle";
   const effectiveDiagramUrl = imageUrl || getDefaultDiagramUrl(selectedTemplateId);
@@ -1012,9 +976,7 @@ export default function BuildChartPage() {
                 + Add measurement
               </button>
               <span className={styles.sizeCountLabel}>
-                {rows.length} of{" "}
-                {planLimits.maxSizes > 50 ? "unlimited" : planLimits.maxSizes}{" "}
-                sizes
+                {rows.length} sizes
               </span>
             </div>
 
@@ -1128,21 +1090,6 @@ export default function BuildChartPage() {
                 </tbody>
               </table>
             </div>
-
-            {planLimits.maxSizes <= 5 && (
-              <div className={styles.upgradeStrip}>
-                <span>
-                  Need XXL, 3XL or more sizes? Upgrade to add unlimited sizes.
-                </span>
-                <button
-                  type="button"
-                  className={styles.seePlansLink}
-                  onClick={() => navigate("/app/plans")}
-                >
-                  See plans
-                </button>
-              </div>
-            )}
           </div>
 
           <p className={styles.tableHint}>
@@ -1176,11 +1123,7 @@ export default function BuildChartPage() {
                     for you and stay editable.
                   </span>
                   <span className={styles.usedBadge}>
-                    {activeCountries.length} of{" "}
-                    {planLimits.maxIntlSystems > 50
-                      ? "unlimited"
-                      : planLimits.maxIntlSystems}{" "}
-                    used
+                    {activeCountries.length} selected
                   </span>
                 </div>
 
@@ -1220,22 +1163,6 @@ export default function BuildChartPage() {
                     );
                   })}
                 </div>
-
-                {planLimits.maxIntlSystems <= 2 && (
-                  <div className={styles.innerUpgradeBanner}>
-                    <span>
-                      Want to show more than 2 size systems? Upgrade to add as
-                      many as you need.
-                    </span>
-                    <button
-                      type="button"
-                      className={styles.seePlansLink}
-                      onClick={() => navigate("/app/plans")}
-                    >
-                      See plans
-                    </button>
-                  </div>
-                )}
               </div>
             )}
           </div>
@@ -1759,9 +1686,6 @@ export default function BuildChartPage() {
                   Check the table below. Grey cells are ones AI wasn&apos;t sure
                   about.
                 </p>
-                <span className={styles.importsLeftPill}>
-                  {importsLeft} of {planLimits.maxAiImports} free imports left
-                </span>
               </div>
 
               <div className={styles.modalSplit}>

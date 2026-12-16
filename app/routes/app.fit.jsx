@@ -6,7 +6,6 @@ import prisma from "../db.server";
 import { authenticate } from "../shopify.server";
 import {
   BRAND_FIT_OFFSETS,
-  PLAN_CONFIG,
   safeJsonParse,
 } from "../lib/fitline-constants";
 import {
@@ -41,7 +40,6 @@ export const loader = async ({ request }) => {
   ]);
   const settings = await getOrCreateShopSettings(session.shop, shopContext);
   const guide = await getGuideByIdOrDraft(session.shop, guideIdParam, settings);
-  const planLimits = PLAN_CONFIG[settings.plan] || PLAN_CONFIG.free;
 
   const matchedProduct =
     (guide.selectionMode === "specific" &&
@@ -51,8 +49,6 @@ export const loader = async ({ request }) => {
 
   return {
     guide,
-    planLimits,
-    aiRecosUsed: settings.aiRecosUsed,
     storefrontHost: shopContext.storefrontUrl.replace(/^https?:\/\//, ""),
     previewProduct: matchedProduct || {
       title: "Sample Product",
@@ -70,23 +66,6 @@ export const action = async ({ request }) => {
   const guideId = String(formData.get("guideId") || "");
 
   if (guideId) {
-    const [settings, existingGuide, publishedBefore] = await Promise.all([
-      getOrCreateShopSettings(session.shop),
-      prisma.sizeGuide.findFirst({ where: { id: guideId, shop: session.shop } }),
-      listPublishedGuides(session.shop),
-    ]);
-    const planLimits = PLAN_CONFIG[settings.plan] || PLAN_CONFIG.free;
-    if (
-      existingGuide &&
-      existingGuide.status !== "published" &&
-      publishedBefore.length >= planLimits.maxGuides
-    ) {
-      return {
-        ok: false,
-        error: `Your ${planLimits.name} plan allows up to ${planLimits.maxGuides} published size guides. Upgrade on Plans to publish more.`,
-      };
-    }
-
     const askMeasurements = safeJsonParse(
       String(formData.get("askMeasurements") || "[]"),
       ["Chest", "Waist"],
@@ -268,7 +247,6 @@ export default function FitPage() {
   const shopify = useAppBridge();
 
   const guide = loaderData.guide;
-  const planLimits = loaderData.planLimits;
   const chartMeasurements = guide.measurements || ["Chest", "Waist", "Length"];
   const unitSuffix = guide.unit === "inches" ? "in" : "cm";
 
@@ -883,20 +861,6 @@ export default function FitPage() {
                 </>
               )}
             </div>
-          </div>
-
-          <div className={styles.usageRow}>
-            <span>
-              AI recommendations this month: {loaderData.aiRecosUsed} of{" "}
-              {planLimits.maxAiRecos.toLocaleString()}
-            </span>
-            <button
-              type="button"
-              className={styles.seePlansLink}
-              onClick={() => navigate("/app/plans")}
-            >
-              See plans
-            </button>
           </div>
 
           {/* Try it as a shopper would */}

@@ -3,7 +3,6 @@ import { redirect, useFetcher, useLoaderData, useNavigate } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
-import { PLAN_CONFIG } from "../lib/fitline-constants";
 import {
   getShopContext,
   getStoreProducts,
@@ -27,12 +26,9 @@ export const loader = async ({ request }) => {
     listPublishedGuides(session.shop),
   ]);
   const settings = await getOrCreateShopSettings(session.shop, shopContext);
-  const planLimits = PLAN_CONFIG[settings.plan] || PLAN_CONFIG.free;
 
   return {
     guides,
-    planLimits,
-    aiRecosUsed: settings.aiRecosUsed,
     reviewDismissed: settings.reviewDismissed,
     totalProductsCount: catalog.totalCount,
     shopDomain: session.shop,
@@ -45,9 +41,10 @@ export const action = async ({ request }) => {
   const intent = String(formData.get("intent") || "");
   const guideId = String(formData.get("guideId") || "");
   const settings = await getOrCreateShopSettings(session.shop);
+  void settings;
 
   if (intent === "duplicate" && guideId) {
-    const result = await duplicateGuide(session.shop, guideId, settings.plan);
+    const result = await duplicateGuide(session.shop, guideId);
     if (result.error) {
       return { ok: false, error: result.error };
     }
@@ -165,17 +162,6 @@ export default function DashboardPage() {
   }, []);
 
   const guides = loaderData.guides;
-  const planLimits = loaderData.planLimits;
-  const maxGuidesLabel =
-    planLimits.maxGuides > 50 ? "Unlimited" : planLimits.maxGuides;
-  const guideProgressPercent =
-    planLimits.maxGuides > 50
-      ? Math.min(100, guides.length * 10)
-      : Math.min(100, Math.round((guides.length / planLimits.maxGuides) * 100));
-  const aiProgressPercent = Math.min(
-    100,
-    Math.round((loaderData.aiRecosUsed / planLimits.maxAiRecos) * 100),
-  );
 
   const handleEditGuide = (guideId) => {
     setOpenMenuId(null);
@@ -237,48 +223,6 @@ export default function DashboardPage() {
   return (
     <main className={styles.page}>
       <div className={styles.container}>
-        {/* Top paywall / plan usage bar */}
-        <section className={styles.usageBar} aria-label="Plan usage">
-          <div className={styles.usageMetrics}>
-            <div className={styles.usageItem}>
-              <span>Guides</span>
-              <span className={styles.usageCount}>
-                {guides.length} of {maxGuidesLabel}
-              </span>
-              <div className={styles.progressTrack} aria-hidden="true">
-                <div
-                  className={styles.progressFill}
-                  style={{ width: `${guideProgressPercent}%` }}
-                />
-              </div>
-            </div>
-
-            <div className={styles.usageItem}>
-              <span>AI recommendations</span>
-              <span className={styles.usageCount}>
-                {loaderData.aiRecosUsed} of{" "}
-                {planLimits.maxAiRecos.toLocaleString()}
-              </span>
-              <div className={styles.progressTrack} aria-hidden="true">
-                <div
-                  className={styles.progressFill}
-                  style={{ width: `${aiProgressPercent}%` }}
-                />
-              </div>
-            </div>
-
-            <span className={styles.usageReset}>Resets monthly</span>
-          </div>
-
-          <button
-            type="button"
-            className={styles.plansLink}
-            onClick={() => navigate("/app/plans")}
-          >
-            Plans
-          </button>
-        </section>
-
         <header className={styles.header}>
           <div className={styles.titleRow}>
             <h1 className={styles.title}>Your size guides</h1>

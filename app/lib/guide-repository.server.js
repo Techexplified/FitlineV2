@@ -2,7 +2,6 @@ import prisma from "../db.server";
 import {
   COUNTRY_DEFAULTS,
   INITIAL_BRANDS,
-  PLAN_CONFIG,
   safeJsonParse,
   TEMPLATES,
 } from "./fitline-constants";
@@ -175,15 +174,7 @@ export async function findMatchingGuideForProduct(shop, productGid) {
   return guides.find((guide) => guide.selectionMode === "all") || null;
 }
 
-export async function duplicateGuide(shop, guideId, planId) {
-  const plan = PLAN_CONFIG[planId] || PLAN_CONFIG.free;
-  const published = await listPublishedGuides(shop);
-  if (published.length >= plan.maxGuides) {
-    return {
-      error: `Guide limit reached (${published.length} of ${plan.maxGuides}). Upgrade your plan to add more.`,
-    };
-  }
-
+export async function duplicateGuide(shop, guideId) {
   const source = await prisma.sizeGuide.findFirst({
     where: { id: guideId, shop },
   });

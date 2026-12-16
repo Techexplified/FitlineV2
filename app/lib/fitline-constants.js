@@ -389,61 +389,6 @@ export function getDefaultDiagramUrl(templateId) {
   );
 }
 
-export const PLAN_CONFIG = {
-  free: {
-    id: "free",
-    name: "Free",
-    monthlyAmount: 0,
-    yearlyAmount: 0,
-    maxGuides: 3,
-    maxSizes: 5,
-    maxIntlSystems: 2,
-    maxAiRecos: 50,
-    maxAiImports: 2,
-    allowCustomCss: false,
-    allowRemoveBranding: false,
-  },
-  starter: {
-    id: "starter",
-    name: "Starter",
-    monthlyAmount: 5.99,
-    yearlyAmount: 4.79,
-    maxGuides: 15,
-    maxSizes: 999,
-    maxIntlSystems: 999,
-    maxAiRecos: 1000,
-    maxAiImports: 20,
-    allowCustomCss: false,
-    allowRemoveBranding: true,
-  },
-  growth: {
-    id: "growth",
-    name: "Growth",
-    monthlyAmount: 11.99,
-    yearlyAmount: 9.59,
-    maxGuides: 999,
-    maxSizes: 999,
-    maxIntlSystems: 999,
-    maxAiRecos: 3000,
-    maxAiImports: 50,
-    allowCustomCss: false,
-    allowRemoveBranding: true,
-  },
-  pro: {
-    id: "pro",
-    name: "Pro",
-    monthlyAmount: 22.99,
-    yearlyAmount: 18.39,
-    maxGuides: 999,
-    maxSizes: 999,
-    maxIntlSystems: 999,
-    maxAiRecos: 8000,
-    maxAiImports: 999,
-    allowCustomCss: true,
-    allowRemoveBranding: true,
-  },
-};
-
 export function formatMoney(amountRaw, currencyCode = "USD") {
   const num = Number.parseFloat(amountRaw);
   if (Number.isNaN(num)) return "$0.00";
