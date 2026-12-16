@@ -5,7 +5,9 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import prisma from "../db.server";
 import { authenticate } from "../shopify.server";
 import {
-  BRAND_FIT_OFFSETS,
+  computeBrandMatchRecommendation,
+  getBrandSizesForGuide,
+  mergeBrandsWithCatalog,
   safeJsonParse,
 } from "../lib/fitline-constants";
 import {
@@ -278,7 +280,9 @@ export default function FitPage() {
     guide.brandCompareEnabled !== undefined ? guide.brandCompareEnabled : true,
   );
   const [brandSearch, setBrandSearch] = useState("");
-  const [brands, setBrands] = useState(guide.brands || []);
+  const [brands, setBrands] = useState(() =>
+    mergeBrandsWithCatalog(guide.brands),
+  );
   const [draggedBrandId, setDraggedBrandId] = useState(null);
 
   // Remember shopper's size
@@ -350,10 +354,41 @@ export default function FitPage() {
     }
   }, [fetcher.data, shopify]);
 
+  const activeBrandObj = useMemo(
+    () =>
+      selectedBrands.find((b) => b.name === selectedBrandName) ||
+      selectedBrands[0] ||
+      brands[0] ||
+      null,
+    [selectedBrands, brands, selectedBrandName],
+  );
+
+  const activeBrandSizes = useMemo(
+    () => getBrandSizesForGuide(activeBrandObj, guide),
+    [activeBrandObj, guide],
+  );
+
+  useEffect(() => {
+    if (
+      activeBrandSizes.length > 0 &&
+      !activeBrandSizes.includes(selectedBrandSize)
+    ) {
+      setSelectedBrandSize(
+        activeBrandSizes[Math.floor(activeBrandSizes.length / 2)],
+      );
+    }
+  }, [activeBrandSizes, selectedBrandSize]);
+
   const filteredBrands = useMemo(() => {
     const query = brandSearch.trim().toLowerCase();
     if (!query) return brands;
-    return brands.filter((brand) => brand.name.toLowerCase().includes(query));
+    return brands.filter(
+      (brand) =>
+        brand.name.toLowerCase().includes(query) ||
+        String(brand.fitNote || "")
+          .toLowerCase()
+          .includes(query),
+    );
   }, [brands, brandSearch]);
 
   const handleToggleMeasurementCol = (col) => {
@@ -409,28 +444,13 @@ export default function FitPage() {
         ),
       );
     } else {
-      const rows = guide.rows || [];
-      const activeBrand =
-        selectedBrands.find((b) => b.name === selectedBrandName)?.name ||
-        selectedBrands[0]?.name ||
-        selectedBrandName;
-      const idx = Math.max(
-        0,
-        rows.findIndex((r) => r.size === selectedBrandSize),
+      setRecommendation(
+        computeBrandMatchRecommendation(
+          guide,
+          activeBrandObj,
+          selectedBrandSize,
+        ),
       );
-      const offset = BRAND_FIT_OFFSETS[activeBrand] ?? 0;
-      const targetIdx = Math.max(0, Math.min(rows.length - 1, idx + offset));
-      const targetSize = rows[targetIdx]?.size || selectedBrandSize;
-      setRecommendation({
-        size: targetSize,
-        confidence: "High confidence",
-        note:
-          offset < 0
-            ? `${activeBrand} runs smaller — matched ${targetSize} on ${guide.title}.`
-            : offset > 0
-              ? `${activeBrand} runs relaxed — matched ${targetSize} on ${guide.title}.`
-              : `Matched from ${activeBrand} size ${selectedBrandSize} on ${guide.title}.`,
-      });
     }
   };
 
@@ -689,7 +709,7 @@ export default function FitPage() {
                       Brands shoppers can pick
                     </span>
                     <span className={styles.subRowMeta}>
-                      {selectedBrands.length} selected · drag to reorder
+                      {selectedBrands.length} selected · {brands.length} brands · drag to reorder
                     </span>
                   </div>
 
@@ -700,37 +720,53 @@ export default function FitPage() {
                     <input
                       type="search"
                       className={styles.brandSearchInput}
-                      placeholder="Search 120+ brands"
-                      aria-label="Search 120+ brands"
+                      placeholder={`Search ${brands.length}+ brands`}
+                      aria-label={`Search ${brands.length}+ brands`}
                       value={brandSearch}
                       onChange={(event) => setBrandSearch(event.target.value)}
                     />
                   </div>
 
                   <div className={styles.brandGridBox}>
-                    {filteredBrands.map((brand) => (
-                      <div
-                        key={brand.id}
-                        draggable
-                        onDragStart={() => setDraggedBrandId(brand.id)}
-                        onDragOver={(event) => event.preventDefault()}
-                        onDrop={() => handleDropBrand(brand.id)}
-                        className={styles.brandItem}
-                      >
-                        <span className={styles.dragDots} aria-hidden="true">
-                          ⋮⋮
-                        </span>
-                        <label className={styles.checkboxLabel}>
-                          <input
-                            type="checkbox"
-                            className={styles.checkboxInput}
-                            checked={brand.selected}
-                            onChange={() => handleToggleBrand(brand.id)}
-                          />
-                          <span>{brand.name}</span>
-                        </label>
+                    {filteredBrands.length === 0 ? (
+                      <div className={styles.brandEmptyState}>
+                        No brands match &quot;{brandSearch.trim()}&quot;.
                       </div>
-                    ))}
+                    ) : (
+                      filteredBrands.map((brand) => {
+                        const bSizes = getBrandSizesForGuide(brand, guide);
+                        const rangeLabel =
+                          bSizes.length >= 2
+                            ? `${bSizes[0]}–${bSizes[bSizes.length - 1]}`
+                            : bSizes.join(", ");
+                        return (
+                          <div
+                            key={brand.id}
+                            draggable
+                            onDragStart={() => setDraggedBrandId(brand.id)}
+                            onDragOver={(event) => event.preventDefault()}
+                            onDrop={() => handleDropBrand(brand.id)}
+                            className={styles.brandItem}
+                          >
+                            <span className={styles.dragDots} aria-hidden="true">
+                              ⋮⋮
+                            </span>
+                            <label className={styles.checkboxLabel}>
+                              <input
+                                type="checkbox"
+                                className={styles.checkboxInput}
+                                checked={brand.selected}
+                                onChange={() => handleToggleBrand(brand.id)}
+                              />
+                              <span>{brand.name}</span>
+                            </label>
+                            <span className={styles.brandMeta}>
+                              {brand.fitNote || "True to size"} · {rangeLabel}
+                            </span>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
 
                   <div className={styles.productTypeRow}>
@@ -1100,9 +1136,9 @@ export default function FitPage() {
                       setSelectedBrandSize(event.target.value)
                     }
                   >
-                    {(guide.rows || []).map((r) => (
-                      <option key={r.id} value={r.size}>
-                        {r.size}
+                    {activeBrandSizes.map((sizeOpt) => (
+                      <option key={sizeOpt} value={sizeOpt}>
+                        {sizeOpt}
                       </option>
                     ))}
                   </select>

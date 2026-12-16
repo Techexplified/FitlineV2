@@ -413,6 +413,13 @@
     }
 
     function computeBrandSize() {
+      const activeBrandObj = enabledBrands.find((b) => b.name === selectedBrand);
+      const brandSizes =
+        !["footwear", "rings", "kids", "intimates"].includes(guideCategory) &&
+        Array.isArray(activeBrandObj?.sizes) &&
+        activeBrandObj.sizes.length > 0
+          ? activeBrandObj.sizes
+          : (guide.rows || []).map((r) => r.size);
       const rows = guide.rows || [];
       if (rows.length === 0) {
         return {
@@ -420,11 +427,27 @@
           note: `Matched from ${selectedBrand} size ${selectedBrandSize}.`,
         };
       }
-      const idx = Math.max(
-        0,
-        rows.findIndex((r) => r.size === selectedBrandSize),
+      let idx = rows.findIndex(
+        (r) =>
+          String(r.size).trim().toLowerCase() ===
+          String(selectedBrandSize || "").trim().toLowerCase(),
       );
-      const offset = BRAND_OFFSETS[selectedBrand] ?? 0;
+      if (idx === -1) {
+        const bIdx = brandSizes.findIndex(
+          (s) =>
+            String(s).trim().toLowerCase() ===
+            String(selectedBrandSize || "").trim().toLowerCase(),
+        );
+        if (bIdx !== -1 && brandSizes.length > 1) {
+          idx = Math.round((bIdx / (brandSizes.length - 1)) * (rows.length - 1));
+        } else {
+          idx = Math.floor(rows.length / 2);
+        }
+      }
+      const offset =
+        typeof activeBrandObj?.offset === "number"
+          ? activeBrandObj.offset
+          : (BRAND_OFFSETS[selectedBrand] ?? 0);
       const targetIdx = Math.max(0, Math.min(rows.length - 1, idx + offset));
       const targetSize = rows[targetIdx]?.size || selectedBrandSize;
       const fitNote =
@@ -785,6 +808,17 @@
           });
           bSel.addEventListener("change", (e) => {
             selectedBrand = e.target.value;
+            const pickedObj = enabledBrands.find((b) => b.name === selectedBrand);
+            const nextSizes =
+              !["footwear", "rings", "kids", "intimates"].includes(guideCategory) &&
+              Array.isArray(pickedObj?.sizes) &&
+              pickedObj.sizes.length > 0
+                ? pickedObj.sizes
+                : (guide.rows || []).map((r) => r.size);
+            if (nextSizes.length > 0 && !nextSizes.includes(selectedBrandSize)) {
+              selectedBrandSize = nextSizes[Math.floor(nextSizes.length / 2)];
+            }
+            renderModal();
           });
           bWrap.appendChild(bSel);
           row.appendChild(bWrap);
@@ -793,11 +827,18 @@
           sWrap.innerHTML = `<label class="fitline-field-label">Your usual size</label>`;
           const sSel = document.createElement("select");
           sSel.className = "fitline-input";
-          (guide.rows || []).forEach((r) => {
+          const currentBrandObj = enabledBrands.find((b) => b.name === selectedBrand);
+          const brandSizeList =
+            !["footwear", "rings", "kids", "intimates"].includes(guideCategory) &&
+            Array.isArray(currentBrandObj?.sizes) &&
+            currentBrandObj.sizes.length > 0
+              ? currentBrandObj.sizes
+              : (guide.rows || []).map((r) => r.size);
+          brandSizeList.forEach((sz) => {
             const opt = document.createElement("option");
-            opt.value = r.size;
-            opt.textContent = r.size;
-            if (r.size === selectedBrandSize) opt.selected = true;
+            opt.value = sz;
+            opt.textContent = sz;
+            if (sz === selectedBrandSize) opt.selected = true;
             sSel.appendChild(opt);
           });
           sSel.addEventListener("change", (e) => {

@@ -1173,33 +1173,307 @@ export function populateRowIntl(row, templateId = "apparel", rowIndex = 0) {
   };
 }
 
-export const INITIAL_BRANDS = [
-  { id: "zara", name: "Zara", selected: true },
-  { id: "hm", name: "H&M", selected: true },
-  { id: "uniqlo", name: "Uniqlo", selected: true },
-  { id: "nike", name: "Nike", selected: true },
-  { id: "adidas", name: "Adidas", selected: true },
-  { id: "levis", name: "Levi's", selected: true },
-  { id: "mango", name: "Mango", selected: false },
-  { id: "gap", name: "Gap", selected: false },
-  { id: "asos", name: "ASOS", selected: false },
-  { id: "shein", name: "Shein", selected: false },
+const SLIM_ALPHA_SIZES = ["XXS", "XS", "S", "M", "L", "XL", "XXL"];
+const STANDARD_ALPHA_SIZES = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "3XL"];
+const EXTENDED_ALPHA_SIZES = ["XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL"];
+
+const FIT_NOTE_BY_OFFSET = {
+  "-1": "Runs small",
+  0: "True to size",
+  1: "Runs relaxed",
+};
+
+const RAW_BRAND_CATALOG = [
+  // Top 6 default selected
+  { id: "zara", name: "Zara", selected: true, offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "hm", name: "H&M", selected: true, offset: 1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "uniqlo", name: "Uniqlo", selected: true, offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "nike", name: "Nike", selected: true, offset: 0, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "adidas", name: "Adidas", selected: true, offset: 0, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "levis", name: "Levi's", selected: true, offset: 0, sizes: STANDARD_ALPHA_SIZES },
+
+  // Global High Street & Fast Fashion
+  { id: "mango", name: "Mango", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "gap", name: "Gap", offset: 1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "asos", name: "ASOS", offset: 0, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "shein", name: "Shein", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "pull_bear", name: "Pull&Bear", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "bershka", name: "Bershka", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "stradivarius", name: "Stradivarius", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "massimo_dutti", name: "Massimo Dutti", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "cos", name: "COS", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "arket", name: "Arket", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "other_stories", name: "& Other Stories", offset: 0, sizes: SLIM_ALPHA_SIZES },
+  { id: "weekday", name: "Weekday", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "monki", name: "Monki", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "oysho", name: "Oysho", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "forever_21", name: "Forever 21", offset: -1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "old_navy", name: "Old Navy", offset: 1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "banana_republic", name: "Banana Republic", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "express", name: "Express", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "marks_spencer", name: "Marks & Spencer", offset: 1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "next", name: "Next", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "topshop", name: "Topshop", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "river_island", name: "River Island", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "boohoo", name: "Boohoo", offset: -1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "prettylittlething", name: "PrettyLittleThing", offset: -1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "fashion_nova", name: "Fashion Nova", offset: -1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "new_look", name: "New Look", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "primark", name: "Primark", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+
+  // US & Casual Classics
+  { id: "abercrombie", name: "Abercrombie & Fitch", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "hollister", name: "Hollister", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "american_eagle", name: "American Eagle", offset: 1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "aerie", name: "Aerie", offset: 1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "j_crew", name: "J.Crew", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "madewell", name: "Madewell", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "urban_outfitters", name: "Urban Outfitters", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "free_people", name: "Free People", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "anthropologie", name: "Anthropologie", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "everlane", name: "Everlane", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "reformation", name: "Reformation", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "aritzia", name: "Aritzia", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "skims", name: "Skims", offset: -1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "victorias_secret", name: "Victoria's Secret", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "savage_x_fenty", name: "Savage X Fenty", offset: 0, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "lucky_brand", name: "Lucky Brand", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "eddie_bauer", name: "Eddie Bauer", offset: 1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "ll_bean", name: "L.L.Bean", offset: 1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "aeropostale", name: "Aeropostale", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+
+  // Athleisure, Sportswear & Outdoor
+  { id: "puma", name: "Puma", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "reebok", name: "Reebok", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "new_balance", name: "New Balance", offset: 0, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "under_armour", name: "Under Armour", offset: 0, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "lululemon", name: "Lululemon", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "gymshark", name: "Gymshark", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "alo_yoga", name: "Alo Yoga", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "fabletics", name: "Fabletics", offset: 0, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "vuori", name: "Vuori", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "patagonia", name: "Patagonia", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "north_face", name: "The North Face", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "columbia", name: "Columbia", offset: 1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "arcteryx", name: "Arc'teryx", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "salomon", name: "Salomon", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "asics", name: "ASICS", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "hoka", name: "Hoka", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "on_running", name: "On Running", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "brooks", name: "Brooks", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "saucony", name: "Saucony", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "fila", name: "Fila", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "champion", name: "Champion", offset: 1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "kappa", name: "Kappa", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "umbro", name: "Umbro", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "oakley", name: "Oakley", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "mizuno", name: "Mizuno", offset: -1, sizes: SLIM_ALPHA_SIZES },
+
+  // Footwear & Skate / Surf Heritage
+  { id: "converse", name: "Converse", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "vans", name: "Vans", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "timberland", name: "Timberland", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "dr_martens", name: "Dr. Martens", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "birkenstock", name: "Birkenstock", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "crocs", name: "Crocs", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "skechers", name: "Skechers", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "ugg", name: "UGG", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "clarks", name: "Clarks", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "aldo", name: "Aldo", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "steve_madden", name: "Steve Madden", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "cole_haan", name: "Cole Haan", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "allbirds", name: "Allbirds", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "merrell", name: "Merrell", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "quiksilver", name: "Quiksilver", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "billabong", name: "Billabong", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "roxy", name: "Roxy", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "volcom", name: "Volcom", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+
+  // Denim & Streetwear
+  { id: "carhartt_wip", name: "Carhartt WIP", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "dickies", name: "Dickies", offset: 1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "wrangler", name: "Wrangler", offset: 0, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "lee", name: "Lee", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "diesel", name: "Diesel", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "gstar_raw", name: "G-Star RAW", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "guess", name: "Guess", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "true_religion", name: "True Religion", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "pepe_jeans", name: "Pepe Jeans", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "superdry", name: "Superdry", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "stussy", name: "Stussy", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "supreme", name: "Supreme", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "palace", name: "Palace", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "kith", name: "Kith", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "fog_essentials", name: "Fear of God Essentials", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "bape", name: "A Bathing Ape", offset: -1, sizes: SLIM_ALPHA_SIZES },
+
+  // Contemporary, Tailoring & Luxury
+  { id: "ralph_lauren", name: "Ralph Lauren", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "tommy_hilfiger", name: "Tommy Hilfiger", offset: 1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "calvin_klein", name: "Calvin Klein", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "hugo_boss", name: "Hugo Boss", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "lacoste", name: "Lacoste", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "jack_jones", name: "Jack & Jones", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "only", name: "Only", offset: 0, sizes: SLIM_ALPHA_SIZES },
+  { id: "vero_moda", name: "Vero Moda", offset: 0, sizes: SLIM_ALPHA_SIZES },
+  { id: "selected_homme", name: "Selected Homme", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "allsaints", name: "AllSaints", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "ted_baker", name: "Ted Baker", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "reiss", name: "Reiss", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "sandro", name: "Sandro", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "maje", name: "Maje", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "acne_studios", name: "Acne Studios", offset: 1, sizes: SLIM_ALPHA_SIZES },
+  { id: "ami_paris", name: "AMI Paris", offset: 0, sizes: SLIM_ALPHA_SIZES },
+  { id: "stone_island", name: "Stone Island", offset: -1, sizes: STANDARD_ALPHA_SIZES },
+  { id: "burberry", name: "Burberry", offset: 0, sizes: SLIM_ALPHA_SIZES },
+  { id: "coach", name: "Coach", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "michael_kors", name: "Michael Kors", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+
+  // Global & Indian Apparel Favorites
+  { id: "muji", name: "Muji", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "fabindia", name: "Fabindia", offset: 1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "biba", name: "Biba", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "w_woman", name: "W for Woman", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "allen_solly", name: "Allen Solly", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "van_heusen", name: "Van Heusen", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "louis_philippe", name: "Louis Philippe", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "peter_england", name: "Peter England", offset: 0, sizes: STANDARD_ALPHA_SIZES },
+  { id: "rare_rabbit", name: "Rare Rabbit", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "snitch", name: "Snitch", offset: -1, sizes: SLIM_ALPHA_SIZES },
+  { id: "souled_store", name: "The Souled Store", offset: 1, sizes: EXTENDED_ALPHA_SIZES },
+  { id: "hrx", name: "HRX", offset: 0, sizes: STANDARD_ALPHA_SIZES },
 ];
 
-// Positive offset means this brand runs smaller than standard (need to size up less when converting from it),
-// negative offset means this brand runs larger/relaxed. Used to shift recommended row index.
-export const BRAND_FIT_OFFSETS = {
-  Zara: -1,
-  Mango: -1,
-  Shein: -1,
-  ASOS: 0,
-  Uniqlo: 0,
-  Nike: 0,
-  Adidas: 0,
-  "H&M": 1,
-  Gap: 1,
-  "Levi's": 0,
-};
+export const BRAND_CATALOG = RAW_BRAND_CATALOG.map((brand) => ({
+  id: brand.id,
+  name: brand.name,
+  selected: Boolean(brand.selected),
+  offset: brand.offset ?? 0,
+  fitNote: FIT_NOTE_BY_OFFSET[String(brand.offset ?? 0)] || "True to size",
+  sizes: [...brand.sizes],
+}));
+
+export const INITIAL_BRANDS = BRAND_CATALOG.map((brand) => ({ ...brand }));
+
+// Negative offset means this brand runs smaller than standard (matched down one size when converting from it),
+// positive offset means this brand runs larger/relaxed. Used to shift recommended row index.
+export const BRAND_FIT_OFFSETS = Object.fromEntries(
+  BRAND_CATALOG.map((brand) => [brand.name, brand.offset]),
+);
+
+const BRAND_CATALOG_BY_ID = new Map(BRAND_CATALOG.map((b) => [b.id, b]));
+
+export function mergeBrandsWithCatalog(savedBrands) {
+  if (!Array.isArray(savedBrands) || savedBrands.length === 0) {
+    return INITIAL_BRANDS.map((b) => ({ ...b, sizes: [...b.sizes] }));
+  }
+
+  const seenIds = new Set();
+  const merged = [];
+
+  savedBrands.forEach((saved) => {
+    const id = String(saved?.id || "").trim();
+    if (!id || seenIds.has(id)) return;
+    seenIds.add(id);
+    const catalogEntry = BRAND_CATALOG_BY_ID.get(id);
+    const offset =
+      typeof saved?.offset === "number"
+        ? saved.offset
+        : (catalogEntry?.offset ?? 0);
+    merged.push({
+      id,
+      name: String(saved?.name || catalogEntry?.name || id),
+      selected: Boolean(saved?.selected),
+      offset,
+      fitNote:
+        saved?.fitNote ||
+        catalogEntry?.fitNote ||
+        FIT_NOTE_BY_OFFSET[String(offset)] ||
+        "True to size",
+      sizes:
+        Array.isArray(saved?.sizes) && saved.sizes.length > 0
+          ? saved.sizes
+          : [...(catalogEntry?.sizes || STANDARD_ALPHA_SIZES)],
+    });
+  });
+
+  BRAND_CATALOG.forEach((catalogEntry) => {
+    if (seenIds.has(catalogEntry.id)) return;
+    merged.push({
+      id: catalogEntry.id,
+      name: catalogEntry.name,
+      selected: false,
+      offset: catalogEntry.offset,
+      fitNote: catalogEntry.fitNote,
+      sizes: [...catalogEntry.sizes],
+    });
+  });
+
+  return merged;
+}
+
+export function getBrandSizesForGuide(brand, guide) {
+  const templateId = guide?.templateId || "apparel";
+  const rowSizes = (guide?.rows || []).map((r) => r.size).filter(Boolean);
+  if (["footwear", "rings", "kids", "intimates"].includes(templateId)) {
+    return rowSizes.length > 0 ? rowSizes : STANDARD_ALPHA_SIZES;
+  }
+  if (Array.isArray(brand?.sizes) && brand.sizes.length > 0) {
+    return brand.sizes;
+  }
+  return rowSizes.length > 0 ? rowSizes : STANDARD_ALPHA_SIZES;
+}
+
+export function computeBrandMatchRecommendation(guide, brand, brandSize) {
+  const rows = guide?.rows || [];
+  const brandName = brand?.name || "Zara";
+  const offset =
+    typeof brand?.offset === "number"
+      ? brand.offset
+      : (BRAND_FIT_OFFSETS[brandName] ?? 0);
+
+  if (rows.length === 0) {
+    return {
+      size: brandSize || "M",
+      confidence: "High confidence",
+      note: `Matched from ${brandName} size ${brandSize || "M"} on ${guide?.title || "your chart"}.`,
+    };
+  }
+
+  let idx = rows.findIndex(
+    (r) =>
+      String(r.size).trim().toLowerCase() ===
+      String(brandSize || "").trim().toLowerCase(),
+  );
+
+  if (idx === -1) {
+    const brandSizes = getBrandSizesForGuide(brand, guide);
+    const brandIdx = brandSizes.findIndex(
+      (s) =>
+        String(s).trim().toLowerCase() ===
+        String(brandSize || "").trim().toLowerCase(),
+    );
+    if (brandIdx !== -1 && brandSizes.length > 1) {
+      idx = Math.round((brandIdx / (brandSizes.length - 1)) * (rows.length - 1));
+    } else {
+      idx = Math.floor(rows.length / 2);
+    }
+  }
+
+  const targetIdx = Math.max(0, Math.min(rows.length - 1, idx + offset));
+  const targetSize = rows[targetIdx]?.size || brandSize;
+
+  return {
+    size: targetSize,
+    confidence: "High confidence",
+    note:
+      offset < 0
+        ? `${brandName} runs small — matched ${targetSize} on ${guide.title}.`
+        : offset > 0
+          ? `${brandName} runs relaxed — matched ${targetSize} on ${guide.title}.`
+          : `Matched from ${brandName} size ${brandSize} on ${guide.title}.`,
+  };
+}
 
 function makeDiagramDataUrl(svgInner) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 150" fill="none">${svgInner}</svg>`;

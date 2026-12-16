@@ -2,6 +2,7 @@ import prisma from "../db.server";
 import {
   COUNTRY_DEFAULTS,
   INITIAL_BRANDS,
+  mergeBrandsWithCatalog,
   safeJsonParse,
   TEMPLATES,
 } from "./fitline-constants";
@@ -94,7 +95,7 @@ export function serializeGuide(guide) {
       "Fit preference",
     ]),
     brandCompareEnabled: guide.brandCompareEnabled,
-    brands: safeJsonParse(guide.brandsJson, INITIAL_BRANDS),
+    brands: mergeBrandsWithCatalog(safeJsonParse(guide.brandsJson, INITIAL_BRANDS)),
     rememberEnabled: guide.rememberEnabled,
     rememberDays: guide.rememberDays,
     saveToAccount: guide.saveToAccount,

@@ -340,7 +340,8 @@
   margin-top: 10px;
   border: 1px solid #eceef1;
   border-radius: 10px;
-  overflow: hidden;
+  overflow-y: auto;
+  max-height: 296px;
   display: grid;
   grid-template-columns: 1fr 1fr;
 }
@@ -357,14 +358,30 @@
   gap: 8px;
   padding: 9px 12px;
   border-bottom: 1px solid #f1f2f4;
+  border-right: 1px solid #f1f2f4;
   background-color: #ffffff;
   font-size: 12.5px;
   color: #141414;
   cursor: grab;
 }
 
-.brandItem:nth-last-child(-n + 2) {
-  border-bottom: none;
+.brandItem:nth-child(even) {
+  border-right: none;
+}
+
+.brandMeta {
+  margin-left: auto;
+  font-size: 11px;
+  color: #6d7175;
+  white-space: nowrap;
+}
+
+.brandEmptyState {
+  grid-column: 1 / -1;
+  padding: 20px 14px;
+  text-align: center;
+  font-size: 12.5px;
+  color: #6d7175;
 }
 
 .dragDots {
