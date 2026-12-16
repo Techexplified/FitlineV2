@@ -17,11 +17,11 @@ const resolvedAppUrl =
 
 const resolvedScopes = (
   process.env.SCOPES ||
-  "read_products,read_themes,read_locales,read_orders,write_files,write_app_proxy"
+  "write_metaobject_definitions,write_metaobjects,write_products,read_products,read_themes,read_locales,read_orders,write_files,write_app_proxy"
 ).split(",");
 
 const shopify = shopifyApp({
-  apiKey: process.env.SHOPIFY_API_KEY || "b97ee5a67505798c6862bf3767ebce8e",
+  apiKey: process.env.SHOPIFY_API_KEY || "623f613dc7af420668d1baf91299768e",
   apiSecretKey: process.env.SHOPIFY_API_SECRET || "",
   apiVersion: ApiVersion.July26,
   scopes: resolvedScopes,
